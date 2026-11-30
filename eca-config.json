@@ -4,6 +4,21 @@
       "password": "${env:ECA_REMOTE_PASSWORD}",
       "bindHost": "0.0.0.0",
       "port": 7777
+      // ⚠️ Incident (2026-11-30) : le certificat *.local.eca.dev publié par
+      // tls.eca.dev (ET par le dépôt source github.com/editor-code-assistant
+      // /eca-tls en amont) est EXPIRÉ depuis le 2026-11-29 — panne du
+      // pipeline de renouvellement automatique côté projet ECA, hors de
+      // notre contrôle. [REMOTE-TLS] bascule donc systématiquement en
+      // HTTP-only au démarrage (comportement attendu, pas un bug local).
+      // Tentatives explorées et abandonnées : remote.tls avec cert/clé
+      // fournis en dur (même certificat expiré partout, inutile tant que
+      // l'amont n'a pas corrigé) ; désactivation IPv6 (sysctl, non
+      // concluant) ; JDK_JAVA_OPTIONS (binaire GraalVM natif, sans effet).
+      // Solution retenue : accepter le mode HTTP-only et faire parler
+      // `chorus` à `eca-server` en clair — voir ECA_SERVER_URL=http://...
+      // dans docker-compose.yml (service chorus). À repasser en HTTPS dès
+      // que tls.eca.dev sert un certificat valide (vérifier avec :
+      // `openssl x509 -in <(curl -s https://tls.eca.dev/local-eca-dev-fullchain.pem) -noout -dates`).
     },
 
     "defaultModel": "${env:ECA_DEFAULT_MODEL}",

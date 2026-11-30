@@ -32,6 +32,21 @@ services:
     # entre DNS normal et DNS VPN selon le contexte réseau actif) — solution
     # robuste dans les deux cas (VPN actif ou non), contrairement à des IP
     # figées qui ne conviennent qu'à un seul des deux contextes.
+    # ⚠️ Incident (2026-11-30) : le fetch réseau synchrone de la JVM/binaire
+    # natif GraalVM `eca` vers tls.eca.dev échoue systématiquement au
+    # démarrage. Investigation : d'abord suspecté IPv6 (le conteneur tente
+    # [AAAA] avant [A] et échoue en "Network is unreachable"), mais même
+    # après désactivation IPv6 (sysctl) le problème persistait — cause
+    # réelle trouvée : le certificat *.local.eca.dev publié par tls.eca.dev
+    # (et son dépôt source GitHub) est EXPIRÉ depuis le 2026-11-29, panne du
+    # pipeline de renouvellement automatique côté projet ECA, hors de notre
+    # contrôle. [REMOTE-TLS] bascule alors en HTTP-only (comportement
+    # attendu), provoquant côté webapp un EPROTO/"wrong version number" si
+    # le client force du HTTPS. Fix retenu : service `chorus` aligné en HTTP
+    # (voir ECA_SERVER_URL plus bas) — pas de remote.tls fourni en dur
+    # (inutile, même certificat expiré partout). Repasser en HTTPS dès que
+    # tls.eca.dev sert un certificat valide — vérifier avec :
+    # `openssl x509 -in <(curl -s https://tls.eca.dev/local-eca-dev-fullchain.pem) -noout -dates`
     environment:
       - ECA_REMOTE_PASSWORD=${ECA_REMOTE_PASSWORD:-changeme-local-dev}
       # ── Provider LLM ──────────────────────────────────────────
@@ -72,7 +87,7 @@ services:
       # Décommenter uniquement si ce raccourci est souhaité pour un poste
       # de dev donné ; sinon laisser commenté par défaut (déploiement
       # portable, zéro dépendance à l'environnement hôte).
-      - ${OAUTH_CREDENTIALS}:/root/.cache/eca/db.transit.json:ro
+#      - ${OAUTH_CREDENTIALS}:/root/.cache/eca/db.transit.json:ro
       # eca-config.json monté en volume : override du COPY Dockerfile.eca,
       # évite un rebuild pour changer de provider (Anthropic ↔ Copilot).
       - ./eca-config.json:/etc/eca/config.json:ro
@@ -104,10 +119,17 @@ services:
       - SANDBOXES=${SANDBOXES:-/chorus/engine/sandboxes}
       # No PERL5LIB : modules Chorus::* installés via entrypoint make install.
       - PORT=3000
-      # eca-server service (internal Compose network). HTTPS required —
-      # the ECA remote server only listens over TLS (self-signed certificate
-      # *.local.eca.dev, see eca-client.js § rejectUnauthorized: false).
-      - ECA_SERVER_URL=https://eca-server:7777
+      # eca-server service (internal Compose network).
+      # ⚠️ HTTP temporaire (2026-11-30) : le certificat *.local.eca.dev de
+      # tls.eca.dev est expiré en amont (panne du renouvellement
+      # automatique côté projet ECA, hors de notre contrôle — voir
+      # eca-config.json § remote.tls pour le détail et la procédure de
+      # repassage en HTTPS dès correction amont). eca-server tourne alors
+      # en HTTP-only ([REMOTE-TLS] WARN au démarrage) ; on aligne ce client
+      # dessus plutôt que de forcer un HTTPS qui échoue (EPROTO/"wrong
+      # version number"). Trafic interne au réseau Compose uniquement —
+      # pas d'exposition externe, risque limité.
+      - ECA_SERVER_URL=http://eca-server:7777
       - ECA_REMOTE_PASSWORD=${ECA_REMOTE_PASSWORD:-changeme-local-dev}
       # Nom du conteneur eca-server (pour docker restart via socket).
       # Par défaut : <project>-eca-server-1 (nommage Compose automatique).
