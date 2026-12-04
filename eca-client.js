@@ -20,11 +20,23 @@
 'use strict';
 
 const https = require('https');
+const http  = require('http');
 const net   = require('net');
 const { URL } = require('url');
 
 const ECA_SERVER_URL      = process.env.ECA_SERVER_URL || 'https://eca-server:7777';
 const ECA_REMOTE_PASSWORD = process.env.ECA_REMOTE_PASSWORD || '';
+
+// ⚠️ Incident (2026-11-30) : ECA_SERVER_URL est désormais parfois http://
+// (eca-server tourne en HTTP-only tant que le certificat *.local.eca.dev de
+// tls.eca.dev reste expiré en amont — voir docker-compose.yml). Les 3
+// usages de `https.request(...)` ci-dessous ignoraient totalement ce
+// protocole et forçaient toujours un client TLS → EPROTO "wrong version
+// number" persistant même après le fix ECA_SERVER_URL. `httpClientFor()`
+// sélectionne le bon module Node selon le protocole réel de l'URL cible.
+function httpClientFor(targetUrl) {
+  return targetUrl.protocol === 'http:' ? http : https;
+}
 
 /**
  * Sonde la disponibilité d'eca-server par simple connexion TCP (handshake
@@ -72,7 +84,7 @@ function ecaRequest(path, method, bodyObj) {
       headers['Content-Length'] = Buffer.byteLength(body);
     }
 
-    const req = https.request(
+    const req = httpClientFor(target).request(
       { hostname: target.hostname, port: target.port, path: target.pathname, method, headers,
         rejectUnauthorized: false, timeout: 15000,
         // Disable connection reuse: the Jetty 12 bug causes socket hang-ups on
@@ -383,7 +395,7 @@ function subscribeEcaEvents(chatId, { onChunk, onAsk, onToolLog, onSubagentToolL
   // Clé = requestId si disponible (null → pas de dédup basé sur id).
   let _lastAskRequestId = null;
 
-  const req = https.request(
+  const req = httpClientFor(base).request(
     {
       hostname: base.hostname, port: base.port || 7777,
       path: '/api/v1/events', method: 'GET',
@@ -555,7 +567,7 @@ function subscribeLoginFlow(chatId, initialHandlers = {}) {
   // complétion ne sont connus/utiles qu'au moment de /wait.
   const h = { ...initialHandlers };
 
-  const req = https.request(
+  const req = httpClientFor(base).request(
     {
       hostname: base.hostname, port: base.port || 7777,
       path: '/api/v1/events', method: 'GET',
