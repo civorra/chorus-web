@@ -129,7 +129,7 @@ services:
       # dessus plutôt que de forcer un HTTPS qui échoue (EPROTO/"wrong
       # version number"). Trafic interne au réseau Compose uniquement —
       # pas d'exposition externe, risque limité.
-      - ECA_SERVER_URL=http://eca-server:7777
+      - ECA_SERVER_URL=https://eca-server:7777
       - ECA_REMOTE_PASSWORD=${ECA_REMOTE_PASSWORD:-changeme-local-dev}
       # Nom du conteneur eca-server (pour docker restart via socket).
       # Par défaut : <project>-eca-server-1 (nommage Compose automatique).
