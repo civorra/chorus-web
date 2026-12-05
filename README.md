@@ -1,5 +1,8 @@
 # chorus-web
 
+> **Nouveau ici ?** → [`QUICKSTART.md`](QUICKSTART.md) — démarrage en 4 étapes.
+> Installation complète : [`INTEGRATION.md`](./INTEGRATION.md).
+
 Web interface for **Chorus** — a neuro-symbolic compliance engine (rule-based
 inference engine + AI-assisted knowledge base construction, see
 [`Chorus::Engine`](../engine)).
