@@ -1,7 +1,7 @@
 # chorus-web
 
-> **Nouveau ici ?** → [`QUICKSTART.md`](QUICKSTART.md) — démarrage en 4 étapes.
-> Installation complète : [`INTEGRATION.md`](./INTEGRATION.md).
+> **New here?** → [`QUICKSTART.md`](QUICKSTART.md) — up and running in 4 steps.
+> Full installation guide: [`INTEGRATION.md`](./INTEGRATION.md).
 
 Web interface for **Chorus** — a neuro-symbolic compliance engine (rule-based
 inference engine + AI-assisted knowledge base construction, see
@@ -38,40 +38,12 @@ real-world sandboxes. Not yet a packaged, distributed product — see
 See [`INTEGRATION.md`](./INTEGRATION.md) for installation, deployment and
 configuration details.
 
-## Quick start (Docker — recommended)
+## Installation
 
-```bash
-# 1. Clone this repo
-git clone --branch devel https://github.com/civorra/chorus-web ~/Chorus/web
+→ **[`QUICKSTART.md`](QUICKSTART.md)** — 4 steps, 3 auth profiles, quick troubleshooting.
 
-# 2. Bootstrap: clones chorus-engine + creates .env
-cd ~/Chorus/web
-./setup.sh
-
-# 3. Build and start
-docker compose up --build -d
-# → http://localhost:3000
-```
-
-Two services are started: `eca-server` (headless ECA agent, internal network
-only) and `chorus` (the application itself, port 3000). See
-[`INTEGRATION.md`](./INTEGRATION.md) for full installation instructions and
-configuration reference.
-
-## Quick start (local Node.js, no Docker)
-
-```bash
-npm install
-cp .env.example .env
-# edit .env: set CHORUS_HOME, SANDBOXES, and optionally ANTHROPIC_API_KEY_FILE
-
-node server.js
-# → http://localhost:3000
-```
-
-Requires Node.js ≥ 20. A running `eca-server` instance must be reachable at
-`ECA_SERVER_URL` for AI-driven operations to work; sandbox scanning and report
-viewing work independently.
+Full installation (configuration, environment variables, Docker operations):
+→ [`INTEGRATION.md`](INTEGRATION.md)
 
 ## Repository layout
 

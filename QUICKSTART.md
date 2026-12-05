@@ -1,14 +1,14 @@
 # Chorus — Quickstart
 
-> **Point d'entrée unique.** Ce fichier vous amène à la webapp en 5 minutes.
-> Pour l'installation complète : [`INTEGRATION.md`](INTEGRATION.md).
-> Pour le moteur Perl seul (CPAN) : [Chorus Engine sur GitHub](https://github.com/civorra/Chorus).
+> **Start here.** This file gets you to the webapp in 5 minutes.
+> Full installation guide: [`INTEGRATION.md`](INTEGRATION.md).
+> Perl engine only (no webapp): [Chorus Engine on GitHub](https://github.com/civorra/Chorus).
 
 ---
 
-## Prérequis
+## Prerequisites
 
-| Outil | Version | Vérification |
+| Tool | Version | Check |
 |---|---|---|
 | Docker | 24+ | `docker --version` |
 | Docker Compose | v2.20+ | `docker compose version` |
@@ -16,43 +16,43 @@
 
 ---
 
-## Installation (4 étapes)
+## Installation (4 steps)
 
 ```bash
-# 1. Cloner la webapp dans le dossier de votre choix
-git clone --branch devel https://github.com/civorra/chorus-web /votre/chemin/web
+# 1. Clone the webapp into any directory of your choice
+git clone --branch devel https://github.com/civorra/chorus-web /your/path/web
 
-# 2. Bootstrap : clone engine + crée .env + guide la clé API
-cd /votre/chemin/web
+# 2. Bootstrap: clones engine + creates .env + guides API key setup
+cd /your/path/web
 ./setup.sh
-#    Par défaut, engine/ est cloné dans ~/Chorus/engine.
-#    Pour choisir un autre emplacement :
-#    CHORUS_ENGINE_HOME=/votre/chemin/engine ./setup.sh
+#    By default, engine/ is cloned into ~/Chorus/engine.
+#    To choose a different location:
+#    CHORUS_ENGINE_HOME=/your/path/engine ./setup.sh
 
-# 3. Démarrer
+# 3. Build and start
 docker compose up --build -d
 
-# 4. Ouvrir
+# 4. Open
 open http://localhost:3000
 ```
 
-`setup.sh` clone automatiquement `engine/`, crée `.env` avec les chemins résolus
-et détecte la clé API Anthropic si elle existe sur l'hôte.
-Le chemin de `web/` et de `engine/` sont indépendants — seul `.env` fait le lien.
+`setup.sh` automatically clones `engine/`, creates `.env` with resolved paths,
+and detects the Anthropic API key if present on the host.
+The paths for `web/` and `engine/` are independent — `.env` links them together.
 
 ---
 
-## Authentification LLM — choisir un profil
+## LLM authentication — choose a profile
 
-Éditer `.env` puis `docker compose restart eca-server` (pas de rebuild).
+Edit `.env` then `docker compose restart eca-server` (no rebuild needed).
 
-### Profil A — Anthropic Max / Pro *(recommandé)*
-Aucune clé API. ECA utilise OAuth via abonnement Anthropic.
-`.env` par défaut — rien à modifier.
-Authentifier depuis la webapp : **Config › Authentification › Anthropic**.
+### Profile A — Anthropic Max / Pro *(recommended)*
+No API key required. ECA uses OAuth via your Anthropic subscription.
+Default `.env` — nothing to change.
+Authenticate from the webapp: **Config › Authentication › Anthropic**.
 
-### Profil B — GitHub Copilot Enterprise
-Décommenter dans `.env` :
+### Profile B — GitHub Copilot Enterprise
+Uncomment in `.env`:
 ```bash
 ECA_DEFAULT_MODEL=github-copilot/claude-sonnet-5
 ANTHROPIC_PROVIDER_TYPE=oauth
@@ -60,53 +60,53 @@ ECA_MODEL_ARCHITECT=github-copilot/claude-sonnet-5
 ECA_MODEL_CODE=github-copilot/claude-sonnet-4-6
 ECA_MODEL_FAST=github-copilot/claude-haiku-4-5
 ```
-Authentifier depuis la webapp : **Config › Authentification › Copilot**.
+Authenticate from the webapp: **Config › Authentication › Copilot**.
 
-### Profil C — API key Anthropic (pay-per-token)
-`setup.sh` configure automatiquement ce profil si `~/.config/anthropic/api_key` existe.
-Sinon, ajouter dans `.env` :
+### Profile C — Anthropic API key (pay-per-token)
+`setup.sh` configures this profile automatically if `~/.config/anthropic/api_key` exists.
+Otherwise, add to `.env`:
 ```bash
 ANTHROPIC_API_KEY_FILE=~/.config/anthropic/api_key
 ```
 
 ---
 
-## Opérations courantes
+## Common operations
 
 ```bash
-docker compose up -d                # démarrer
-docker compose down                 # arrêter
-docker compose logs -f chorus       # logs webapp
-docker compose logs -f eca-server   # logs ECA
-docker compose up --build -d        # rebuild après modif Dockerfile
+docker compose up -d                # start
+docker compose down                 # stop
+docker compose logs -f chorus       # webapp logs
+docker compose logs -f eca-server   # ECA agent logs
+docker compose up --build -d        # rebuild after Dockerfile changes
 ```
 
 ---
 
-## Structure du projet
+## Project layout
 
 ```
-<dossier de votre choix>/
-  engine/      ← Chorus Engine — module Perl (CPAN), skills, KB
-  web/         ← chorus-web — ce repo (interface Node.js)
-  sandboxes/   ← vos données (sandboxes, KB, rapports)
+<directory of your choice>/
+  engine/      ← Chorus Engine — Perl module (CPAN), skills, KB
+  web/         ← chorus-web — this repo (Node.js interface)
+  sandboxes/   ← your data (sandboxes, KB, reports)
 ```
 
-`engine/` et `web/` peuvent être à des emplacements séparés — `.env`
-définit `CHORUS_ENGINE_HOME` et `CHORUS_WEB_HOME` pour faire le lien.
-Les deux repos sont montés en volumes Docker : toute modification locale
-est immédiatement visible sans rebuild.
+`engine/` and `web/` can be at separate locations — `.env`
+defines `CHORUS_ENGINE_HOME` and `CHORUS_WEB_HOME` to link them.
+Both repos are mounted as Docker volumes: local changes are
+immediately visible without rebuilding.
 
 ---
 
-## Dépannage rapide
+## Troubleshooting
 
-| Symptôme | Solution |
+| Symptom | Fix |
 |---|---|
-| Aucun sandbox affiché | Vérifier `SANDBOXES=` dans `.env` |
-| Port 3000 occupé | `PORT=3001` dans `.env` |
-| Erreur DNS avec VPN actif | Ne pas ajouter `dns:` dans `docker-compose.yml` — déjà corrigé |
-| `make install` échoue | `docker compose logs chorus \| grep entrypoint` |
-| Rebuild complet | `docker compose down -v --rmi local && docker compose up --build -d` |
+| No sandbox displayed | Check `SANDBOXES=` in `.env` |
+| Port 3000 already in use | Set `PORT=3001` in `.env` |
+| DNS errors with VPN active | Do not add `dns:` to `docker-compose.yml` — already fixed |
+| `make install` fails at startup | `docker compose logs chorus \| grep entrypoint` |
+| Full rebuild | `docker compose down -v --rmi local && docker compose up --build -d` |
 
-→ Dépannage détaillé : [`INTEGRATION.md § Dépannage`](INTEGRATION.md#dépannage)
+→ Detailed troubleshooting: [`INTEGRATION.md § Troubleshooting`](INTEGRATION.md#troubleshooting)
