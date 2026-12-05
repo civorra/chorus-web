@@ -19,26 +19,28 @@
 ## Installation (4 steps)
 
 ```bash
-# 1. Clone the webapp into any directory of your choice
-git clone --branch devel https://github.com/civorra/chorus-web /your/path/web
+# 1. Create your Chorus directory
+mkdir -p /your/path/chorus
 
-# 2. Bootstrap: clones engine + creates .env + guides API key setup
-cd /your/path/web
+# 2. Clone the webapp
+git clone --branch devel https://github.com/civorra/chorus-web /your/path/chorus/web
+
+# 3. Bootstrap: clones engine alongside web/ + creates .env + guides API key setup
+cd /your/path/chorus/web
 ./setup.sh
 #    By default, engine/ is cloned into ~/Chorus/engine.
-#    To choose a different location:
-#    CHORUS_ENGINE_HOME=/your/path/engine ./setup.sh
+#    To clone it next to web/ instead:
+#    CHORUS_ENGINE_HOME=/your/path/chorus/engine ./setup.sh
 
-# 3. Build and start
+# 4. Build and start
 docker compose up --build -d
 
-# 4. Open
+# 5. Open
 open http://localhost:3000
 ```
 
 `setup.sh` automatically clones `engine/`, creates `.env` with resolved paths,
 and detects the Anthropic API key if present on the host.
-The paths for `web/` and `engine/` are independent — `.env` links them together.
 
 ---
 

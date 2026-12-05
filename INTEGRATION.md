@@ -16,26 +16,28 @@
 ## Quick install
 
 ```bash
-# 1. Clone the webapp into any directory of your choice
-#    setup.sh clones engine/ automatically — web/ location is irrelevant.
-git clone --branch devel https://github.com/civorra/chorus-web /your/path/web
+# 1. Create your Chorus directory
+mkdir -p /your/path/chorus
 
-# 2. Bootstrap: clone engine + create .env
-cd /your/path/web
+# 2. Clone the webapp
+git clone --branch devel https://github.com/civorra/chorus-web /your/path/chorus/web
+
+# 3. Bootstrap: clone engine + create .env
+cd /your/path/chorus/web
 ./setup.sh
-#    → clones engine into ~/Chorus/engine (conventional default)
-#    → custom engine path : CHORUS_ENGINE_HOME=/your/path/engine ./setup.sh
-#    → engine fork        : CHORUS_ENGINE_REPO=https://github.com/myfork/Chorus.git ./setup.sh
-#    → different branch   : CHORUS_ENGINE_BRANCH=main ./setup.sh
+#    → clones engine into ~/Chorus/engine by default
+#    → to clone it next to web/ : CHORUS_ENGINE_HOME=/your/path/chorus/engine ./setup.sh
+#    → engine fork               : CHORUS_ENGINE_REPO=https://github.com/myfork/Chorus.git ./setup.sh
+#    → different branch          : CHORUS_ENGINE_BRANCH=main ./setup.sh
 
-# 3. Review/edit .env if needed
+# 4. Review/edit .env if needed
 #    setup.sh fills in paths automatically and guides API key setup
 nano .env
 
-# 4. Build and start
+# 5. Build and start
 docker compose up --build -d
 
-# 5. Open the webapp
+# 6. Open the webapp
 open http://localhost:3000
 ```
 
