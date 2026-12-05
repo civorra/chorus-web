@@ -1,54 +1,52 @@
-# Chorus — Guide d'installation
+# Chorus — Installation Guide
 
-## Prérequis
+## Prerequisites
 
-| Outil | Version minimale | Vérification |
+| Tool | Minimum version | Check |
 |---|---|---|
 | Docker | 24+ | `docker --version` |
 | Docker Compose | v2.20+ | `docker compose version` |
 | Git | 2+ | `git --version` |
 
-> **Clé API Anthropic (optionnel)** : nécessaire uniquement en mode API pay-per-token.
-> En mode OAuth (abonnement Pro/Max), aucune clé n'est requise.
+> **Anthropic API key (optional):** required only in pay-per-token API mode.
+> In OAuth mode (Pro/Max subscription), no key is needed.
 
 ---
 
-## Installation rapide
+## Quick install
 
 ```bash
-# 1. Cloner la webapp (point d'entrée)
-#    Le dossier de destination peut être quelconque — setup.sh clone engine
-#    dans ~/Chorus/engine par défaut, indépendamment de l'emplacement de web/.
-git clone --branch devel https://github.com/civorra/chorus-web ~/Chorus/web
+# 1. Clone the webapp into any directory of your choice
+#    setup.sh clones engine/ automatically — web/ location is irrelevant.
+git clone --branch devel https://github.com/civorra/chorus-web /your/path/web
 
-# 2. Bootstrap : clone engine + crée .env
-cd ~/Chorus/web
+# 2. Bootstrap: clone engine + create .env
+cd /your/path/web
 ./setup.sh
-#    → clone engine dans ~/Chorus/engine (défaut conventionnel)
-#    → pour un chemin différent  : CHORUS_ENGINE_HOME=/autre/chemin ./setup.sh
-#    → pour un fork engine       : CHORUS_ENGINE_REPO=https://github.com/monfork/Chorus.git ./setup.sh
-#    → pour une autre branche    : CHORUS_ENGINE_BRANCH=main ./setup.sh
+#    → clones engine into ~/Chorus/engine (conventional default)
+#    → custom engine path : CHORUS_ENGINE_HOME=/your/path/engine ./setup.sh
+#    → engine fork        : CHORUS_ENGINE_REPO=https://github.com/myfork/Chorus.git ./setup.sh
+#    → different branch   : CHORUS_ENGINE_BRANCH=main ./setup.sh
 
-# 3. Vérifier/éditer .env si nécessaire
-#    setup.sh remplit automatiquement les chemins et guide la clé API
+# 3. Review/edit .env if needed
+#    setup.sh fills in paths automatically and guides API key setup
 nano .env
 
-# 4. Build et démarrage
+# 4. Build and start
 docker compose up --build -d
 
-# 5. Ouvrir la webapp
+# 5. Open the webapp
 open http://localhost:3000
 ```
 
-`setup.sh` effectue automatiquement :
-- Clone de `chorus-engine` dans `~/Chorus/engine` (si absent)
-- Création de `.env` depuis `.env.example` avec injection des chemins résolus
-- Détection de `~/.config/anthropic/api_key` et configuration de `ANTHROPIC_API_KEY_FILE`
+`setup.sh` automatically:
+- Clones `chorus-engine` into `~/Chorus/engine` (if absent)
+- Creates `.env` from `.env.example` with resolved paths injected
+- Detects `~/.config/anthropic/api_key` and sets `ANTHROPIC_API_KEY_FILE`
 
-> **Changer de provider LLM sans rebuild :** éditer `.env` (profil A/B/C ci-dessous)
-> puis `docker compose restart eca-server`. Le fichier `eca-config.json` est monté en
-> volume dans le conteneur et rechargé à chaque démarrage — aucune reconstruction
-> d'image requise.
+> **Switching LLM provider without rebuilding:** edit `.env` (profiles A/B/C below)
+> then `docker compose restart eca-server`. `eca-config.json` is mounted as a volume
+> and reloaded at each startup — no image rebuild required.
 
 ---
 
@@ -56,10 +54,10 @@ open http://localhost:3000
 
 ```
 ┌─────────────────────────────────────────────┐
-│  Host : ~/Chorus/                           │
-│    engine/    ← repo Chorus Engine (Perl)   │
-│    web/       ← ce repo (Node.js)           │
-│    sandboxes/ ← données utilisateur         │
+│  Host                                       │
+│    engine/    ← Chorus Engine repo (Perl)   │
+│    web/       ← this repo (Node.js)         │
+│    sandboxes/ ← user data                   │
 └──────────────┬──────────────────────────────┘
                │  volumes
     ┌──────────▼──────────────────────────────┐
@@ -68,81 +66,81 @@ open http://localhost:3000
     │  ┌─────────────┐   ┌─────────────────┐ │
     │  │ eca-server  │   │    chorus       │ │
     │  │ (ECA, :7777)│◄──│ (Node.js, :3000)│ │
-    │  │ GraalVM     │   │ + tooling Perl/ │ │
-    │  │ headless    │   │   Python/LO     │ │
+    │  │ GraalVM     │   │ + Perl/Python/  │ │
+    │  │ headless    │   │   LibreOffice   │ │
     │  └─────────────┘   └─────────────────┘ │
     └─────────────────────────────────────────┘
 ```
 
-**`eca-server`** : agent ECA headless (binaire GraalVM). Charge les skills
-depuis `engine/AGENTS.md`. Accessible uniquement depuis `chorus` (réseau interne).
+**`eca-server`**: headless ECA agent (GraalVM binary). Loads skills from
+`engine/AGENTS.md`. Reachable only from `chorus` (internal Compose network).
 
-**`chorus`** : serveur Node.js (Express). Expose l'interface web sur le port 3000.
-Au démarrage, installe automatiquement les modules `Chorus::*` (Perl) et les
-dépendances npm depuis les volumes montés.
+**`chorus`**: Node.js server (Express). Exposes the web interface on port 3000.
+On startup, automatically installs `Chorus::*` Perl modules and npm dependencies
+from the mounted volumes.
 
 ---
 
 ## Configuration (`.env`)
 
-`setup.sh` crée `.env` depuis `.env.example` et injecte les chemins automatiquement.
-Seules les variables ci-dessous nécessitent une attention manuelle :
+`setup.sh` creates `.env` from `.env.example` and injects paths automatically.
+Only the variables below require manual attention:
 
 ```bash
-# ── Chemins ──────────────────────────────────────────────────────────────────
-# Remplis automatiquement par setup.sh — vérifier si les repos sont ailleurs.
+# ── Paths ─────────────────────────────────────────────────────────────────────
+# Filled in automatically by setup.sh — adjust if repos are elsewhere.
 CHORUS_HOME=~/Chorus
-# CHORUS_ENGINE_HOME=~/Chorus/engine   # défaut : $CHORUS_HOME/engine
-# CHORUS_WEB_HOME=~/Chorus/web         # défaut : $CHORUS_HOME/web
-# SANDBOXES=~/Chorus/sandboxes         # défaut : $CHORUS_HOME/sandboxes
+# CHORUS_ENGINE_HOME=~/Chorus/engine   # default: $CHORUS_HOME/engine
+# CHORUS_WEB_HOME=~/Chorus/web         # default: $CHORUS_HOME/web
+# SANDBOXES=~/Chorus/sandboxes         # default: $CHORUS_HOME/sandboxes
 
-# ── Authentification LLM ─────────────────────────────────────────────────────
-# Profil A — Anthropic Max / Pro (ECA OAuth, recommandé) :
-#   Aucune clé API à définir. ECA utilise OAuth via db.transit.json.
-#   ANTHROPIC_PROVIDER_TYPE=max   # défaut — ne pas modifier sauf profil B/C
+# ── LLM Authentication ────────────────────────────────────────────────────────
+# Profile A — Anthropic Max / Pro (ECA OAuth, recommended):
+#   No API key needed. ECA uses OAuth via db.transit.json.
+#   ANTHROPIC_PROVIDER_TYPE=max   # default — do not change unless using profile B/C
 
-# Profil B — GitHub Copilot Enterprise :
-#   Authentifier via Config > Authentification dans la webapp (bouton Copilot).
-#   ECA crée son propre db.transit.json dans le conteneur — aucun mount hôte requis.
-#   Décommenter et ajuster les valeurs suivantes dans .env :
+# Profile B — GitHub Copilot Enterprise:
+#   Authenticate via Config > Authentication in the webapp (Copilot button).
+#   ECA creates its own db.transit.json inside the container — no host mount needed.
+#   Uncomment and adjust:
 # ECA_DEFAULT_MODEL=github-copilot/claude-sonnet-5
 # ANTHROPIC_PROVIDER_TYPE=oauth
 # ECA_MODEL_ARCHITECT=github-copilot/claude-sonnet-5
 # ECA_MODEL_CODE=github-copilot/claude-sonnet-5
 # ECA_MODEL_FAST=github-copilot/claude-haiku-4-5
 
-# Profil C — Mode API key Anthropic (pay-per-token) :
-#   Renseigné automatiquement par setup.sh si ~/.config/anthropic/api_key existe.
-#   Sinon, décommenter :
+# Profile C — Anthropic API key (pay-per-token):
+#   Configured automatically by setup.sh if ~/.config/anthropic/api_key exists.
+#   Otherwise, uncomment:
 # ANTHROPIC_API_KEY_FILE=~/.config/anthropic/api_key
 
-# ── Modèles LLM (optionnel) ───────────────────────────────────────────────────
-# Ces variables contrôlent eca-config.json (monté en volume dans eca-server).
-# Changer de modèle = éditer .env + redémarrer eca-server (pas de rebuild).
+# ── LLM Models (optional) ─────────────────────────────────────────────────────
+# These variables control eca-config.json (mounted in eca-server).
+# Changing model = edit .env + restart eca-server (no rebuild).
 # ECA_DEFAULT_MODEL=anthropic/claude-sonnet-4-6
-# ECA_MODEL_ARCHITECT=anthropic/claude-sonnet-5    # agent architect (thinking étendu)
-# ECA_MODEL_CODE=anthropic/claude-sonnet-4-6       # agent code (défaut)
-# ECA_MODEL_FAST=anthropic/claude-haiku-4-5-20251001  # agent fast (consultation)
+# ECA_MODEL_ARCHITECT=anthropic/claude-sonnet-5    # architect agent (extended thinking)
+# ECA_MODEL_CODE=anthropic/claude-sonnet-4-6       # code agent (default)
+# ECA_MODEL_FAST=anthropic/claude-haiku-4-5-20251001  # fast agent (consultation)
 
-# ── Réseau ────────────────────────────────────────────────────────────────────
+# ── Network ───────────────────────────────────────────────────────────────────
 PORT=3000
-ECA_REMOTE_PASSWORD=changeme-local-dev   # changer en production
+ECA_REMOTE_PASSWORD=changeme-local-dev   # change in production
 
-# ── OAuth hôte (optionnel) ────────────────────────────────────────────────────
-# Monte une session OAuth déjà active sur l'hôte (ex. session ECA Emacs) dans
-# le conteneur eca-server, pour éviter une ré-authentification manuelle.
-# Non requis : la webapp permet l'authentification native (Config > Auth).
+# ── Host OAuth credentials (optional) ────────────────────────────────────────
+# Mounts an already-active OAuth session from the host (e.g. an Emacs ECA session)
+# into the eca-server container, avoiding manual re-authentication.
+# Not required: the webapp supports native authentication (Config > Auth).
 # OAUTH_CREDENTIALS=$HOME/.cache/eca/db.transit.json
 
 # ── Webapp ────────────────────────────────────────────────────────────────────
-# Nom du conteneur eca-server (pour /api/auth/reload-eca — restart post-login).
-# Défaut : nommage automatique Compose (<project>-eca-server-1).
-# Vérifier avec : docker ps --format '{{.Names}}' | grep eca
+# Name of the eca-server container (for /api/auth/reload-eca — restart after login).
+# Default: automatic Compose naming (<project>-eca-server-1).
+# Check with: docker ps --format '{{.Names}}' | grep eca
 # ECA_CONTAINER_NAME=web-eca-server-1
 
-# ── OAuth client IDs (avancé) ─────────────────────────────────────────────────
-# Les valeurs par défaut (ECA officiel) fonctionnent pour la plupart des usages.
-# À surcharger uniquement si vous enregistrez vos propres OAuth Apps.
+# ── OAuth client IDs (advanced) ───────────────────────────────────────────────
+# Default values (official ECA) work for most use cases.
+# Override only if you register your own OAuth Apps.
 # ANTHROPIC_OAUTH_CLIENT_ID=...
 # ANTHROPIC_OAUTH_SCOPE=...
 # COPILOT_OAUTH_CLIENT_ID=...
@@ -150,95 +148,95 @@ ECA_REMOTE_PASSWORD=changeme-local-dev   # changer en production
 
 ---
 
-## Opérations courantes
+## Common operations
 
 ```bash
-# Démarrer
+# Start
 docker compose up -d
 
-# Arrêter
+# Stop
 docker compose down
 
-# Voir les logs
+# View logs
 docker compose logs -f chorus
 docker compose logs -f eca-server
 
-# Rebuild après modification du Dockerfile
+# Rebuild after Dockerfile changes
 docker compose up --build -d
 
-# Réinitialiser node_modules (si dépendances bloquées)
+# Reset node_modules (if dependencies are stuck)
 docker compose down -v && docker compose up -d
 
-# Supprimer les conteneurs orphelins (après renommage de service)
+# Remove orphaned containers (after service rename)
 docker compose down --remove-orphans
 ```
 
 ---
 
-## Dépannage
+## Troubleshooting
 
-### La webapp s'ouvre mais n'affiche aucun sandbox
+### Webapp opens but shows no sandbox
 
-`SANDBOXES` pointe vers un répertoire vide ou inexistant.
-Vérifier dans `.env` que le chemin correspond bien à un dossier existant sur l'hôte :
+`SANDBOXES` points to an empty or non-existent directory.
+Check that the path in `.env` exists on the host:
 ```bash
-# Exemple : un sandbox nommé "mon-projet"
-SANDBOXES=~/Chorus/sandboxes/mon-projet
-# ou pour exposer tous les sandboxes :
+# Example: a sandbox named "my-project"
+SANDBOXES=~/Chorus/sandboxes/my-project
+# or to expose all sandboxes:
 SANDBOXES=~/Chorus/sandboxes
 ```
 
-### Port 3000 déjà utilisé
+### Port 3000 already in use
 
 ```bash
-# Identifier le processus
+# Identify the process
 ss -tlnp | grep 3000
-# Changer le port dans .env
+# Change the port in .env
 PORT=3001
 ```
 
-### `make install` échoue au démarrage du conteneur
+### `make install` fails at container startup
 
 ```bash
-# Vérifier les logs de l'entrypoint
+# Check entrypoint logs
 docker compose logs chorus | grep -A5 "\[entrypoint\]"
-# Vérifier que engine/ est bien monté
+# Verify engine/ is mounted
 docker compose exec chorus ls /chorus/engine/Makefile.PL
 ```
 
-### ECA ne peut pas se connecter à l'API Anthropic / GitHub depuis le conteneur (VPN actif)
+### ECA cannot reach Anthropic / GitHub API from the container (VPN active)
 
-**Symptôme :** opérations IA en erreur (`ECONNREFUSED`, timeout TLS) dès qu'un VPN
-d'entreprise est actif sur l'hôte, alors qu'elles fonctionnent sans VPN.
+**Symptom:** AI operations fail (`ECONNREFUSED`, TLS timeout) when a corporate VPN
+is active on the host, while they work without VPN.
 
-**Cause :** un ancien correctif figeait `dns: [1.1.1.1, 8.8.8.8]` dans
-`docker-compose.yml`. Les VPN avec split-tunnel filtrent le port 53 vers les
-résolveurs publics — les conteneurs perdent alors toute résolution DNS.
+**Cause:** an old workaround hardcoded `dns: [1.1.1.1, 8.8.8.8]` in
+`docker-compose.yml`. Split-tunnel VPNs block port 53 to public resolvers —
+containers lose all DNS resolution.
 
-**Solution (déjà appliquée) :** ne pas définir `dns:` dans `docker-compose.yml`. Les
-conteneurs héritent du résolveur de l'hôte, qui bascule correctement entre DNS normal
-et DNS VPN selon le contexte réseau actif.
+**Fix (already applied):** do not set `dns:` in `docker-compose.yml`. Containers
+inherit the host resolver, which switches correctly between normal and VPN DNS
+depending on the active network context.
 
-> Si vous avez forké le `docker-compose.yml` et ajouté `dns:` manuellement,
-> supprimez cette directive pour retrouver la compatibilité VPN.
+> If you forked `docker-compose.yml` and added `dns:` manually,
+> remove that directive to restore VPN compatibility.
 
 ---
 
-### Rebuild total (from scratch)
+### Full rebuild (from scratch)
 
 ```bash
-docker compose down --remove-orphans -v   # supprime conteneurs + volumes nommés
-docker compose down --rmi local           # supprime images locales
+docker compose down --remove-orphans -v   # remove containers + named volumes
+docker compose down --rmi local           # remove local images
 docker compose up --build -d
 ```
 
-### Tester un bootstrap complet (simuler host vierge)
+### Test a full bootstrap (simulate a fresh host)
 
 ```bash
 mv ~/Chorus/engine ~/Chorus/engine.bak
 docker compose down -v --rmi local
 ./setup.sh                                # re-clone engine
 docker compose up --build -d
-# Restaurer l'original après test :
+# Restore original afterwards:
 # rm -rf ~/Chorus/engine && mv ~/Chorus/engine.bak ~/Chorus/engine
 ```
