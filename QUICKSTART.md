@@ -25,12 +25,11 @@ mkdir -p /your/path/chorus
 # 2. Clone the webapp
 git clone --branch devel https://github.com/civorra/chorus-web /your/path/chorus/web
 
-# 3. Bootstrap: clones engine alongside web/ + creates .env + guides API key setup
+# 3. Bootstrap: clones engine/ next to web/ + creates .env + guides API key setup
 cd /your/path/chorus/web
 ./setup.sh
-#    By default, engine/ is cloned into ~/Chorus/engine.
-#    To clone it next to web/ instead:
-#    CHORUS_ENGINE_HOME=/your/path/chorus/engine ./setup.sh
+#    engine/ is cloned into /your/path/chorus/engine by default (next to web/).
+#    Override: CHORUS_ENGINE_HOME=/other/path/engine ./setup.sh
 
 # 4. Build and start
 docker compose up --build -d

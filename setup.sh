@@ -1,32 +1,33 @@
 #!/usr/bin/env bash
-# setup.sh — Bootstrap sur host vierge.
-# À exécuter UNE SEULE FOIS après avoir cloné ce repo (web/).
+# setup.sh — Bootstrap on a fresh host.
+# Run ONCE after cloning this repo (web/).
 #
-# Ce script :
-#   1. Clone chorus-engine dans CHORUS_ENGINE_HOME si absent.
-#   2. Crée .env depuis .env.example si absent.
-#   3. Guide la configuration de la clé API Anthropic.
+# This script:
+#   1. Clones chorus-engine into CHORUS_ENGINE_HOME if absent.
+#   2. Creates .env from .env.example if absent.
+#   3. Guides Anthropic API key configuration.
 #
-# Usage :
-#   git clone <url-web> ~/Chorus/web
-#   cd ~/Chorus/web
+# Usage:
+#   mkdir -p /your/path/chorus
+#   git clone --branch devel https://github.com/civorra/chorus-web /your/path/chorus/web
+#   cd /your/path/chorus/web
 #   ./setup.sh
 #   docker compose up --build -d
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# ── Chargement de .env si déjà présent ───────────────────────────────────────
+# ── Load .env if already present ─────────────────────────────────────────────
 if [ -f "$SCRIPT_DIR/.env" ]; then
   # shellcheck disable=SC1091
   set -a; source "$SCRIPT_DIR/.env"; set +a
 fi
 
-# ── Valeurs par défaut ───────────────────────────────────────────────────────
-# CHORUS_HOME : dossier parent conventionnel qui contiendra engine/ et web/.
-# Défaut : ~/Chorus (indépendant de l'endroit où web/ est cloné).
-# Surcharger dans .env ou via : CHORUS_HOME=/autre/chemin ./setup.sh
-CHORUS_HOME="${CHORUS_HOME:-$HOME/Chorus}"
+# ── Defaults ──────────────────────────────────────────────────────────────────
+# CHORUS_HOME: parent directory that will contain engine/ and web/.
+# Default: the directory containing web/ (i.e. dirname of this script).
+# Override via .env or: CHORUS_HOME=/other/path ./setup.sh
+CHORUS_HOME="${CHORUS_HOME:-$(dirname "$SCRIPT_DIR")}"
 CHORUS_ENGINE_HOME="${CHORUS_ENGINE_HOME:-$CHORUS_HOME/engine}"
 CHORUS_ENGINE_REPO="${CHORUS_ENGINE_REPO:-https://github.com/civorra/Chorus.git}"
 CHORUS_ENGINE_BRANCH="${CHORUS_ENGINE_BRANCH:-devel}"

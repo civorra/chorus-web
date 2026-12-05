@@ -25,10 +25,9 @@ git clone --branch devel https://github.com/civorra/chorus-web /your/path/chorus
 # 3. Bootstrap: clone engine + create .env
 cd /your/path/chorus/web
 ./setup.sh
-#    → clones engine into ~/Chorus/engine by default
-#    → to clone it next to web/ : CHORUS_ENGINE_HOME=/your/path/chorus/engine ./setup.sh
-#    → engine fork               : CHORUS_ENGINE_REPO=https://github.com/myfork/Chorus.git ./setup.sh
-#    → different branch          : CHORUS_ENGINE_BRANCH=main ./setup.sh
+#    → clones engine into /your/path/chorus/engine by default (next to web/)
+#    → engine fork     : CHORUS_ENGINE_REPO=https://github.com/myfork/Chorus.git ./setup.sh
+#    → different branch: CHORUS_ENGINE_BRANCH=main ./setup.sh
 
 # 4. Review/edit .env if needed
 #    setup.sh fills in paths automatically and guides API key setup
