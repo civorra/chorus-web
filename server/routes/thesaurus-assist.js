@@ -118,17 +118,30 @@ router.post('/sandboxes/:sbId/thesaurus/mcp-assist', async (req, res) => {
     });
   }
 
-  // Parser le tableau JSON retourné
+  // Extraire le texte de la réponse ECA (chat object → dernier message assistant)
+  const ecaText = (() => {
+    if (typeof ecaResponse === 'string') return ecaResponse;
+    // chat object : {messages: [{role:'assistant', content:[{type:'text',text:'...'}]}]}
+    const msgs = ecaResponse?.messages || [];
+    return msgs
+      .filter(m => m.role === 'assistant')
+      .flatMap(m => Array.isArray(m.content) ? m.content : [{ type: 'text', text: m.content }])
+      .filter(c => c?.type === 'text')
+      .map(c => c.text || '')
+      .join('\n')
+      || JSON.stringify(ecaResponse);
+  })();
+
   let decisions;
   try {
-    const m = ecaResponse.match(/\[[\s\S]*?\]/);
+    const m = ecaText.match(/\[[\s\S]*?\]/);
     if (!m) throw new Error('Aucun tableau JSON dans la réponse ECA');
     decisions = JSON.parse(m[0]);
     if (!Array.isArray(decisions)) throw new Error('Réponse parsée non-array');
   } catch (err) {
     return res.status(500).json({
       ok: false, error: 'PARSE_ERROR', message: err.message,
-      raw: ecaResponse.slice(0, 300),
+      raw: ecaText.slice(0, 300),
     });
   }
 
