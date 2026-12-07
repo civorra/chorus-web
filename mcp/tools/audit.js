@@ -165,4 +165,5 @@ function registerAuditTools(server) {
   );
 }
 
-module.exports = { registerAuditTools };
+// Export de la fonction cœur (sans zod) pour les tests unitaires hôte
+module.exports = { registerAuditTools, patchAudit };

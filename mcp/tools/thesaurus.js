@@ -287,4 +287,5 @@ function registerThesaurusTools(server) {
   );
 }
 
-module.exports = { registerThesaurusTools };
+// Export des fonctions cœur (sans zod) pour les tests unitaires hôte
+module.exports = { registerThesaurusTools, resolveThesaurus, addThesaurus };
