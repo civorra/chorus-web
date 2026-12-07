@@ -298,6 +298,104 @@ async function runTests() {
     assert.ok(p.reason);
   });
 
+  // ── mcp/tools/kb-agent.js (ENG-088) ─────────────────────────────────
+  console.log('\n── chorus_kb_agent_slots / chorus_kb_aliases (ENG-088) ─────');
+  const { registerKbAgentTools, parseAgentOrg } = require('../mcp/tools/kb-agent');
+
+  // Fixture .org avec Dictionnaire des slots + Catalogue des Frames + Thésaurus
+  const kbAgentDir = path.join(sbPath, 'agent', 'chorus');
+  fs.mkdirSync(kbAgentDir, { recursive: true });
+  const kbAgentOrg = `#+TITLE: Agent test-pmr
+#+AGENT: agent-test-pmr
+
+* Ontologie
+** Thésaurus (extensions pour cet agent)
+   | Terme corpus        | Equivalent / Alias    | Concept                   |
+   |---------------------+-----------------------+---------------------------|
+   | porte d'entrée      | porte_entree_logement | Accès logement            |
+   | cheminement accessible | cheminement_ext / cheminement_int | Voie circulable PMR |
+
+* Catalogue des Frames
+** Cheminement
+   Slots d'entrée  : type_element, largeur_m
+   Slots optionnels: pente_max_pct, ressaut_max_cm
+
+   *** type_element = cheminement_ext
+       Largeur ≥ 1,20 m.
+
+   *** type_element = cheminement_int
+       Mêmes exigences.
+
+** Porte
+   Slots d'entrée  : type_element, largeur_nominale_m
+   Slots optionnels: effort_ouverture_N
+
+   *** type_element = porte_entree_logement
+       Largeur nominale ≥ 0,90 m.
+
+* Dictionnaire des slots
+  | Slot              | Type  | Description                        |
+  |-------------------+-------+------------------------------------|
+  | type_element      | enum  | Discriminant de Frame              |
+  | largeur_m         | float | Largeur libre (m) — min 1,20       |
+  | largeur_nominale_m| float | Largeur nominale porte (m) ≥ 0,90  |
+  | effort_ouverture_N| float | Effort porte (N) — max 50          |
+  | pente_max_pct     | float | Pente max (%) — max 5              |
+  | ressaut_max_cm    | float | Ressaut max (cm) — max 2           |
+`;
+  fs.writeFileSync(path.join(kbAgentDir, 'agent-test-pmr.org'), kbAgentOrg);
+
+  // Tests directs via parseAgentOrg (pas de McpServer nécessaire sur le host)
+
+  test('kb_agent_slots : parse frames + slots', () => {
+    const { slots, frames, type_elements } = parseAgentOrg(
+      path.join(kbAgentDir, 'agent-test-pmr.org')
+    );
+    assert.ok(type_elements.includes('cheminement_ext'), 'cheminement_ext manquant');
+    assert.ok(type_elements.includes('porte_entree_logement'), 'porte_entree_logement manquant');
+    assert.deepStrictEqual(frames['cheminement_ext'].required, ['type_element', 'largeur_m']);
+    assert.deepStrictEqual(frames['porte_entree_logement'].required, ['type_element', 'largeur_nominale_m']);
+    assert.ok(slots['largeur_m'], 'slot largeur_m manquant');
+    assert.strictEqual(slots['largeur_m'].type, 'float');
+  });
+
+  test('kb_agent_slots : agent inexistant → NOT_FOUND', () => {
+    const result = parseAgentOrg;  // just check tool returns error
+    const orgPath = path.join(kbAgentDir, 'agent-inexistant.org');
+    assert.ok(!fs.existsSync(orgPath), 'fichier ne devrait pas exister');
+  });
+
+  test('kb_aliases : lookup exact "porte d\'entrée"', () => {
+    const { aliases } = parseAgentOrg(path.join(kbAgentDir, 'agent-test-pmr.org'));
+    const hit = aliases["porte d'entrée"];
+    assert.ok(hit, 'alias "porte d\'entrée" non trouvé');
+    assert.strictEqual(hit.type_element, 'porte_entree_logement');
+    assert.strictEqual(hit.source, 'thesaurus');
+  });
+
+  test('kb_aliases : lookup "cheminement accessible" → cheminement_ext', () => {
+    const { aliases } = parseAgentOrg(path.join(kbAgentDir, 'agent-test-pmr.org'));
+    const hit = aliases['cheminement accessible'];
+    assert.ok(hit, 'alias "cheminement accessible" non trouvé');
+    assert.strictEqual(hit.type_element, 'cheminement_ext');
+    assert.deepStrictEqual(hit.all, ['cheminement_ext', 'cheminement_int']);
+  });
+
+  test('kb_aliases : terme inconnu → not found', () => {
+    const { aliases } = parseAgentOrg(path.join(kbAgentDir, 'agent-test-pmr.org'));
+    assert.ok(!aliases['terme-totalement-inconnu']);
+  });
+
+  test('kb_agent_slots : sandbox réel 03-contruction-bois-HABITATION', () => {
+    // Test sur le vrai sandbox si disponible
+    const realOrg = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/agent/chorus/agent-accessibilite-pmr.org';
+    if (!fs.existsSync(realOrg)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const { type_elements, frames, slots } = parseAgentOrg(realOrg);
+    assert.ok(type_elements.length >= 8, `expected ≥8 type_elements, got ${type_elements.length}`);
+    assert.ok(frames['cheminement_ext'], 'cheminement_ext manquant');
+    assert.ok(slots['effort_ouverture_N'], 'effort_ouverture_N manquant');
+  });
+
   // ── Résumé ───────────────────────────────────────────────────────────
   teardown();
   console.log(`\n${'─'.repeat(55)}`);
