@@ -53,11 +53,17 @@ function parseOrgTable(lines) {
 }
 
 /**
- * Extrait les colonnes d'une ligne "Slots d'entrée : slot1, slot2, ..."
- * et "Slots optionnels: slot1, ..."
+ * Extrait les colonnes d'une ligne déclarant des slots :
+ *   FR (actuel) : "Slots d'entrée : slot1, slot2"  /  "Slots optionnels: slot1"
+ *   EN (Option B ENG-034) : "Input slots : slot1"  /  "Optional slots: slot1"
+ *
+ * Note bilingue (ENG-034) : tous les sandboxes actuels utilisent les formes FR.
+ * Les formes EN sont défensives — activées si ENG-034 choisit Option B.
  */
 function parseSlotsLine(line) {
-  const m = line.match(/Slots\s+(?:d['']entr[ée]e|optionnels)\s*:\s*(.+)/i);
+  const m = line.match(
+    /(?:Slots?\s+(?:d['']entr[ée]e|optionnels?|required|input|optional|computed)|(?:Input|Required|Optional|Computed|Calculated)\s+slots?)\s*:\s*(.+)/i
+  );
   if (!m) return [];
   return m[1].split(',').map(s => s.trim()).filter(Boolean);
 }
@@ -73,7 +79,9 @@ function parseAgentOrg(orgPath) {
   const lines   = content.split('\n');
 
   // ── 1. Dictionnaire des slots ───────────────────────────────────────
-  const slotSection = extractSection(lines, /^\* Dictionnaire des slots\b/, 1);
+  // FR (actuel) : "* Dictionnaire des slots"
+  // EN (ENG-034 Option B) : "* Slot Dictionary" / "* Slot dictionary"
+  const slotSection = extractSection(lines, /^\* (?:Dictionnaire des slots|Slot [Dd]ictionar(?:y|ie))\b/, 1);
   const slotRows    = parseOrgTable(slotSection);
   const slots = {};
   for (const row of slotRows) {
@@ -96,7 +104,9 @@ function parseAgentOrg(orgPath) {
   }
 
   // ── 2. Catalogue des Frames ─────────────────────────────────────────
-  const frameSection = extractSection(lines, /^\* Catalogue des Frames\b/, 1);
+  // FR (actuel) : "* Catalogue des Frames"
+  // EN (ENG-034 Option B) : "* Frame Catalogue" / "* Frame Catalog"
+  const frameSection = extractSection(lines, /^\* (?:Catalogue des Frames|Frame [Cc]atalog(?:ue)?)\b/, 1);
   const frames = {};
 
   let currentRequired = [];
@@ -117,12 +127,12 @@ function parseAgentOrg(orgPath) {
       currentRequired = [];
       currentOptional = [];
     }
-    // "Slots d'entrée : ..."
-    if (/Slots\s+d['']entr[ée]e/i.test(line)) {
+    // "Slots d'entrée : ..." / "Input slots : ..." / "Required slots : ..."
+    if (/Slots\s+d['']entr[ée]e|(?:Input|Required)\s+slots?/i.test(line)) {
       currentRequired = parseSlotsLine(line);
     }
-    // "Slots optionnels: ..."
-    if (/Slots\s+optionnels/i.test(line)) {
+    // "Slots optionnels: ..." / "Optional slots: ..."
+    if (/Slots\s+optionnels?|Optional\s+slots?/i.test(line)) {
       currentOptional = parseSlotsLine(line);
     }
   }
@@ -131,7 +141,9 @@ function parseAgentOrg(orgPath) {
   const aliases = {};   // term (lowercase) → { type_element, source }
 
   // 3a. Ontologie § Thésaurus extensions
-  const ontoSection = extractSection(lines, /^\* Ontologie\b/, 1);
+  // FR (actuel) : "* Ontologie"
+  // EN (ENG-034 Option B) : "* Ontology"
+  const ontoSection = extractSection(lines, /^\* (?:Ontologie|Ontolog(?:y|ie))\b/, 1);
   const thesSection = extractSection(ontoSection, /^\*{2}\s+Th[ée]saurus\b/, 2);
   const thesRows    = parseOrgTable(thesSection);
   for (const row of thesRows) {
@@ -350,9 +362,11 @@ function parseRuleCatalog(orgPath) {
   const content = fs.readFileSync(orgPath, 'utf8');
   const lines   = content.split('\n');
 
+  // FR (actuel) : "* Catalogue de règles" / "* Catalogue des règles"
+  // EN (ENG-034 Option B) : "* Rule Catalogue" / "* Rule Catalog"
   const catalogSection = extractSection(
     lines,
-    /^\* Catalogue\s+(de|des)\s+r[èe]gles?\b/i,
+    /^\* (?:Catalogue\s+(?:de|des)\s+r[èe]gles?|Rule\s+[Cc]atalog(?:ue)?)\b/i,
     1
   );
   const rows  = parseOrgTable(catalogSection);
