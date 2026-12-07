@@ -36,26 +36,23 @@ router.post('/sandboxes/:sbId/thesaurus/mcp-assist', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'entityId + projId requis' });
   }
 
-  const sbPath   = path.join(chorus.SANDBOXES_DIR(), sbId);
-  const thesFile = path.join(sbPath, 'workspace', entityId, 'thesaurus.org');
+  const sbPath    = path.join(chorus.SANDBOXES_DIR(), sbId);
+  const thesFile  = path.join(sbPath, 'workspace', entityId, 'thesaurus.org');
+  const thes2File = projId ? path.join(sbPath, 'workspace', entityId, `${projId}.thesaurus.json`) : null;
 
   // WIP guard
   if (fs.existsSync(path.join(sbPath, '.chorus-wip.md'))) {
     return res.status(423).json({ ok: false, error: 'WIP_LOCKED' });
   }
 
-  // Lire le thésaurus
-  let thesContent;
+  // Lire le thésaurus Niveau 3 (entity — thesaurus.org)
+  let thesContent = '';
   try { thesContent = fs.readFileSync(thesFile, 'utf8'); }
-  catch {
-    return res.status(404).json({
-      ok: false,
-      error: `Thésaurus introuvable : workspace/${entityId}/thesaurus.org dans sandbox "${sbId}"`,
-    });
-  }
+  catch { /* Niveau 3 absent — peut arriver sur un projet tout neuf */ }
 
-  // Extraire les lignes de données de la section * Pending
-  const pendingRows = (() => {
+  // Extraire Pending du Niveau 3 (thesaurus.org § * Pending)
+  const pendingRowsN3 = (() => {
+    if (!thesContent) return [];
     const lines  = thesContent.split('\n');
     const start  = lines.findIndex(l => /^\*\s+Pending$/i.test(l.trim()));
     if (start === -1) return [];
@@ -70,6 +67,25 @@ router.post('/sandboxes/:sbId/thesaurus/mcp-assist', async (req, res) => {
       .map(l => l.trim().split('|').slice(1, -1).map(c => c.trim()))
       .filter(c => c[0] && c[0] !== 'Project term');
   })();
+
+  // Extraire Pending du Niveau 2 (.thesaurus.json § pending[])
+  // Les 9 Pending projet-spécifiques vivent ici (WEB-027)
+  let pendingRowsN2 = [];
+  if (thes2File && fs.existsSync(thes2File)) {
+    try {
+      const thes2 = JSON.parse(fs.readFileSync(thes2File, 'utf8'));
+      pendingRowsN2 = (thes2.pending || []).map(p => [
+        p.term || '', p.proposed || '—', '', p.sourceImport || '—',
+      ]);
+    } catch { /* JSON invalide — ignorer */ }
+  }
+
+  // Merge : N2 en priorité, N3 en complément (déduplique par terme)
+  const seen = new Set();
+  const pendingRows = [];
+  for (const row of [...pendingRowsN2, ...pendingRowsN3]) {
+    if (!seen.has(row[0])) { seen.add(row[0]); pendingRows.push(row); }
+  }
 
   if (!pendingRows.length) {
     return res.json({

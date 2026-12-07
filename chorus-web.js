@@ -1587,7 +1587,11 @@ function _setThesaurusAutonomousMode(checked) {
 
 async function startThesaurusAssistant(forceRefresh = false) {
   const proj = currentProject, sb = currentSandbox;
-  if (!proj || !sb) return;
+  console.log('[WEB-033] startThesaurusAssistant — proj:', proj?.id ?? 'NULL', '/ sb:', sb?.id ?? 'NULL');
+  if (!proj || !sb) {
+    console.warn('[WEB-033] EARLY RETURN — currentProject ou currentSandbox null');
+    return;
+  }
 
   // WEB-025d: invalider le cache avant le restart pour relire les termes restants
   if (forceRefresh) await _refreshThesaurusCache(sb, proj);
@@ -1596,9 +1600,10 @@ async function startThesaurusAssistant(forceRefresh = false) {
   const cacheKey = `${sb.id}/${proj.entity}/${proj.id}`;
   const cached = _pvThesaurusCache[cacheKey];
   const pending = cached?.pending || [];
+  console.log('[WEB-033] cacheKey:', cacheKey, '/ cached:', !!cached, '/ pending.length:', pending.length);
 
   if (!pending.length) {
-    // Tous les termes traités — aucune action requise
+    console.warn('[WEB-033] pending vide — cache non chargé ou thésaurus vide');
     lvlTermAppend('✅ Tous les termes du thésaurus ont été traités.', 'ok');
     return;
   }
@@ -1676,15 +1681,18 @@ async function startThesaurusAssistant(forceRefresh = false) {
   ].join('\n');
 
   // WEB-033 : mode autonome → passe LLM via endpoint Express, sans terminal ECA
+  console.log('[WEB-033] autonomous:', autonomous, '/ pending:', pending.length);
   if (autonomous) {
+    console.log('[WEB-033] MODE AUTONOME → fetch mcp-assist');
     lvlTermAppend(`⏳ Analyse LLM en cours (${pending.length} terme(s) Pending)…`, 'info');
     fetch(`${API}/api/sandboxes/${sb.id}/thesaurus/mcp-assist`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ entityId: proj.entity, projId: proj.id }),
     })
-      .then(r => r.json())
+      .then(r => { console.log('[WEB-033] fetch status:', r.status); return r.json(); })
       .then(data => {
+        console.log('[WEB-033] mcp-assist response:', JSON.stringify(data).slice(0, 200));
         if (!data.ok) {
           lvlTermAppend(`❌ Erreur : ${data.error} — ${data.message || ''}`, 'error');
           // Fallback terminal ECA
@@ -1721,6 +1729,7 @@ async function startThesaurusAssistant(forceRefresh = false) {
   }
 
   // Mode interactif : terminal ECA classique
+  console.log('[WEB-033] MODE INTERACTIF → openLevelTerminal');
   openLevelTerminal('project', {
     sbId:     sb.id,
     entityId: proj.entity,
