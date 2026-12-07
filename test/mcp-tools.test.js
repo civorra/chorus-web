@@ -494,6 +494,110 @@ async function runTests() {
     }
   });
 
+  // ── chorus_kb_helpers (ENG-095) ──────────────────────────────────────
+  console.log('\n── chorus_kb_helpers (ENG-095) ─────────────────────────────');
+  const { parseHelpersPm } = require('../mcp/tools/kb-agent');
+
+  // Fixture Helpers.pm couvrant les 3 patterns canoniques + 1 complexe
+  const helpersPmFixture = `package Test::Agent::Helpers;
+use strict;
+use warnings;
+use POSIX qw(ceil);
+use Exporter 'import';
+
+our @EXPORT_OK = qw(seuil_lux calc_places check_effort helper_complexe);
+
+# P1 — Hash lookup
+sub seuil_lux {
+    my ($type_element) = @_;
+    my %seuils = (
+        cheminement_ext => 20,
+        escalier        => 150,
+        circulation     => 100,
+    );
+    return $seuils{$type_element} // 100;
+}
+
+# P2 — Calcul ceil * coefficient
+sub calc_places {
+    my ($nb_total) = @_;
+    return ceil($nb_total * 0.05);
+}
+
+# P3 — Comparaison directe → verdict
+sub check_effort {
+    my ($f) = @_;
+    return $f->get('effort_N') > 50 ? 'NON_CONFORME' : 'CONFORME';
+}
+
+# Complexe → parse_warnings
+sub helper_complexe {
+    my ($a, $b, $c) = @_;
+    my @result = grep { $_ > $a } map { $_ * $b } @$c;
+    return scalar @result;
+}
+
+1;
+`;
+  const pmDir  = path.join(sbPath, 'lib', 'Test', 'Agent', 'TestAgent');
+  fs.mkdirSync(pmDir, { recursive: true });
+  const pmFile = path.join(pmDir, 'Helpers.pm');
+  fs.writeFileSync(pmFile, helpersPmFixture);
+
+  test('kb_helpers P1 : hash_lookup seuil_lux → 3 entries + default', () => {
+    const { helpers, parse_warnings } = parseHelpersPm(pmFile);
+    const h = helpers.find(x => x.name === 'seuil_lux');
+    assert.ok(h, 'seuil_lux manquant');
+    assert.strictEqual(h.type, 'hash_lookup');
+    assert.strictEqual(h.entries.length, 3);
+    assert.strictEqual(h.entries.find(e => e.key === 'escalier').value, 150);
+    assert.strictEqual(h.entries.find(e => e.key === 'cheminement_ext').value, 20);
+    assert.strictEqual(h.default, 100);
+    assert.ok(!parse_warnings.includes('seuil_lux'), 'seuil_lux ne doit pas être dans parse_warnings');
+  });
+
+  test('kb_helpers P2 : calculation calc_places → ceil_multiply 0.05', () => {
+    const { helpers } = parseHelpersPm(pmFile);
+    const h = helpers.find(x => x.name === 'calc_places');
+    assert.ok(h, 'calc_places manquant');
+    assert.strictEqual(h.type, 'calculation');
+    assert.strictEqual(h.operator, 'ceil_multiply');
+    assert.strictEqual(h.coefficient, 0.05);
+  });
+
+  test('kb_helpers P3 : threshold_check check_effort → threshold:50 direction:">"', () => {
+    const { helpers } = parseHelpersPm(pmFile);
+    const h = helpers.find(x => x.name === 'check_effort');
+    assert.ok(h, 'check_effort manquant');
+    assert.strictEqual(h.type, 'threshold_check');
+    assert.strictEqual(h.threshold, 50);
+    assert.strictEqual(h.direction, '>');
+    assert.strictEqual(h.verdict_match, 'NON_CONFORME');
+    assert.strictEqual(h.verdict_no_match, 'CONFORME');
+    assert.deepStrictEqual(h.slots_read, ['effort_N']);
+  });
+
+  test('kb_helpers complexe → parse_warnings', () => {
+    const { helpers, parse_warnings, exported } = parseHelpersPm(pmFile);
+    assert.ok(parse_warnings.includes('helper_complexe'), 'helper_complexe doit être dans parse_warnings');
+    assert.ok(!helpers.find(x => x.name === 'helper_complexe'), 'helper_complexe ne doit pas être dans helpers');
+    assert.deepStrictEqual(exported.sort(), ['calc_places', 'check_effort', 'helper_complexe', 'seuil_lux']);
+  });
+
+  test('kb_helpers : sandbox réel 01-PMR agent-habitation-neuve', () => {
+    const realPm = '/chorus/sandboxes/current/01-PMR/lib/PMR/Agent/HabitationNeuve/Helpers.pm';
+    if (!fs.existsSync(realPm)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const { helpers, exported, parse_warnings, helper_count } = parseHelpersPm(realPm);
+    assert.ok(helper_count >= 2, `expected ≥2 helpers, got ${helper_count}`);
+    assert.ok(exported.length >= 2, `expected ≥2 exported, got ${exported.length}`);
+    // seuil_eclairage_habitation est un hash_lookup connu
+    const seuil = helpers.find(x => x.name === 'seuil_eclairage_habitation');
+    if (seuil) {
+      assert.strictEqual(seuil.type, 'hash_lookup');
+      assert.ok(seuil.entries.length >= 3, `expected ≥3 entries`);
+    }
+  });
+
   // ── Résumé ───────────────────────────────────────────────────────────
   teardown();
   console.log(`\n${'─'.repeat(55)}`);

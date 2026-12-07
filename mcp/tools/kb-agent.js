@@ -411,4 +411,199 @@ function registerKbRuleCatalogTool(srv) {
   );
 }
 
-module.exports = { registerKbAgentTools, registerKbAllAgentsTool, registerKbRuleCatalogTool, parseAgentOrg, parseRuleCatalog };
+// ── Tool : chorus_kb_helpers ─────────────────────────────────────────────────
+
+/**
+ * Résout le chemin de Helpers.pm pour un slug agent donné.
+ * Cherche lib/**\/Agent\/<AgentClass>\/Helpers.pm sous $SANDBOX.
+ * AgentClass = slug sans préfixe "agent-", mots en PascalCase.
+ *   "agent-habitation-neuve" → "HabitationNeuve"
+ *   "agent-erp-neufs"        → "ErpNeufs"
+ */
+function agentSlugToClass(slug) {
+  return slug
+    .replace(/^agent-/, '')
+    .split('-')
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join('');
+}
+
+function findHelpersPm(sandboxDir, agentSlug) {
+  const agentClass = agentSlugToClass(agentSlug);
+  const libDir     = path.join(sandboxDir, 'lib');
+  if (!fs.existsSync(libDir)) return null;
+
+  function search(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const sub = path.join(dir, entry.name);
+      // Vérifie lib/<ns>/Agent/<AgentClass>/Helpers.pm
+      const candidate = path.join(sub, 'Agent', agentClass, 'Helpers.pm');
+      if (fs.existsSync(candidate)) return candidate;
+      const deeper = search(sub);
+      if (deeper) return deeper;
+    }
+    return null;
+  }
+  return search(libDir);
+}
+
+/**
+ * Extrait les blocs "sub name { ... }" d'un contenu Perl.
+ * Utilise un comptage de profondeur d'accolades pour gérer les imbrications.
+ * Retourne [{name, body}]
+ */
+function extractPerlSubs(content) {
+  const subs = [];
+  const subStartRe = /^sub\s+(\w+)\s*\{/gm;
+  let m;
+  while ((m = subStartRe.exec(content)) !== null) {
+    const name  = m[1];
+    let   depth = 1;
+    let   i     = m.index + m[0].length;
+    const start = i;
+    while (i < content.length && depth > 0) {
+      if (content[i] === '{') depth++;
+      else if (content[i] === '}') depth--;
+      i++;
+    }
+    subs.push({ name, body: content.slice(start, i - 1) });
+  }
+  return subs;
+}
+
+/**
+ * Parse Helpers.pm et retourne les données structurées.
+ *
+ * 3 patterns reconnus (générés par chorus-templates.md) :
+ *   P1 — Hash lookup : my %h = (key => val, ...); return $h{$p} // $default;
+ *   P2 — Calcul      : return ceil($x * 0.05);
+ *   P3 — Comparaison : return $f->get('slot') OP val ? 'V1' : 'V2';
+ *
+ * Helpers ne matchant aucun pattern → parse_warnings[] (comportement safe).
+ *
+ * ⛔ Règle d'or (ENG-095) : ce parser ne doit JAMAIS être la source primaire
+ * des valeurs threshold dans threshold_registry. Il enrichit uniquement
+ * direction + coefficient + entries pour les slots déjà seedés par Passe 1 MCP.
+ */
+function parseHelpersPm(pmPath) {
+  const content = fs.readFileSync(pmPath, 'utf8');
+
+  // @EXPORT_OK
+  const exportMatch = content.match(/@EXPORT_OK\s*=\s*qw\(([^)]+)\)/);
+  const exported = exportMatch
+    ? exportMatch[1].trim().split(/\s+/).filter(Boolean)
+    : [];
+
+  const subs         = extractPerlSubs(content);
+  const helpers      = [];
+  const parse_warnings = [];
+
+  for (const { name, body } of subs) {
+    // ── P1 — Hash lookup ────────────────────────────────────────────────────
+    // my %hash = ( k1 => v1, k2 => v2, ... ); return $hash{$p} // $default;
+    const hashMatch = body.match(/my\s+%\w+\s*=\s*\(([^)]+)\)/s);
+    if (hashMatch) {
+      const entries = [];
+      const pairRe  = /(\w+)\s*=>\s*([\d.]+)/g;
+      let   pair;
+      while ((pair = pairRe.exec(hashMatch[1])) !== null) {
+        entries.push({ key: pair[1], value: parseFloat(pair[2]) });
+      }
+      if (entries.length > 0) {
+        const defMatch = body.match(/\/\/\s*([\d.]+)/);
+        helpers.push({
+          name,
+          type:    'hash_lookup',
+          entries,
+          default: defMatch ? parseFloat(defMatch[1]) : null,
+        });
+        continue;
+      }
+    }
+
+    // ── P2 — Calcul (ceil/floor + multiplication) ────────────────────────────
+    // return ceil($x * 0.05);  /  return $x / 20;
+    const ceilMatch = body.match(/return\s+(?:ceil|floor)\s*\(\s*\$\w+\s*\*\s*([\d.]+)\s*\)/);
+    if (ceilMatch) {
+      helpers.push({ name, type: 'calculation', operator: 'ceil_multiply', coefficient: parseFloat(ceilMatch[1]) });
+      continue;
+    }
+    const divMatch = body.match(/return\s+(?:ceil|floor)\s*\(\s*\$\w+\s*\/\s*([\d.]+)\s*\)/);
+    if (divMatch) {
+      helpers.push({ name, type: 'calculation', operator: 'ceil_divide', divisor: parseFloat(divMatch[1]) });
+      continue;
+    }
+
+    // ── P3 — Comparaison directe → verdict ──────────────────────────────────
+    // return $f->get('slot') OP val ? 'V1' : 'V2';
+    // return $v OP val ? 'V1' : 'V2';
+    const cmpMatch = body.match(
+      /return\s+(?:\$\w+->get\(\s*['"](\w+)['"]\s*\)|\$\w+)\s*([><=!]+)\s*([\d.]+)\s*\?\s*['"](\w+)['"]\s*:\s*['"](\w+)['"]/
+    );
+    if (cmpMatch) {
+      helpers.push({
+        name,
+        type:           'threshold_check',
+        slots_read:     cmpMatch[1] ? [cmpMatch[1]] : [],
+        threshold:      parseFloat(cmpMatch[3]),
+        direction:      cmpMatch[2],
+        verdict_match:  cmpMatch[4],
+        verdict_no_match: cmpMatch[5],
+      });
+      continue;
+    }
+
+    // ── Complexe → parse_warnings ────────────────────────────────────────────
+    parse_warnings.push(name);
+  }
+
+  return {
+    helpers,
+    exported,
+    parse_warnings,
+    helper_count: subs.length,
+    parsed_count: helpers.length,
+  };
+}
+
+function registerKbHelpersTool(srv) {
+  const { z } = require('zod');
+
+  srv.tool(
+    'chorus_kb_helpers',
+    'Parse Helpers.pm d\'un agent et retourne les fonctions helper structurées (hash_lookup, calculation, threshold_check). Utilisé par chorus-stress Phase 0.3 Passe 2 pour enrichir threshold_registry avec direction et coefficient précis. ⛔ Ne jamais utiliser pour overrider les valeurs threshold de Passe 1 (MCP org).',
+    {
+      sandbox: z.string().describe('Nom du sandbox'),
+      agent:   z.string().describe('Slug de l\'agent (ex: agent-habitation-neuve)'),
+    },
+    async ({ sandbox, agent }) => {
+      const start = Date.now();
+      let ok = true; let errorCode = null;
+      try {
+        const sbDir  = path.join(SANDBOXES_DIR(), sandbox);
+        const pmPath = findHelpersPm(sbDir, agent);
+        if (!pmPath) {
+          return { content: [{ type: 'text', text: JSON.stringify({
+            agent, sandbox, helpers: [], exported: [],
+            parse_warnings: [], helper_count: 0, parsed_count: 0,
+            reason: `Helpers.pm non trouvé pour ${agent} dans sandbox "${sandbox}"`,
+          }) }] };
+        }
+        const result = parseHelpersPm(pmPath);
+        return { content: [{ type: 'text', text: JSON.stringify({ agent, sandbox, ...result }) }] };
+      } catch (err) {
+        ok = false; errorCode = 'PARSE_ERROR';
+        return { content: [{ type: 'text', text: JSON.stringify({
+          error: 'PARSE_ERROR', message: err.message,
+        }) }] };
+      } finally {
+        logToolCall({ tool: 'chorus_kb_helpers', args: { sandbox, agent },
+          ok, error_code: errorCode, duration_ms: Date.now() - start });
+      }
+    }
+  );
+}
+
+module.exports = { registerKbAgentTools, registerKbAllAgentsTool, registerKbRuleCatalogTool,
+                   registerKbHelpersTool, parseAgentOrg, parseRuleCatalog, parseHelpersPm };
