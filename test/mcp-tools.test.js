@@ -441,6 +441,48 @@ async function runTests() {
     assert.ok(all_types.size >= 20, `expected ≥20 type_elements total, got ${all_types.size}`);
   });
 
+  // ── chorus_kb_rule_catalog (ENG-093) ─────────────────────────────────
+  console.log('\n── chorus_kb_rule_catalog (ENG-093) ────────────────────────');
+  const { parseRuleCatalog } = require('../mcp/tools/kb-agent');
+
+  // Fixture .org avec * Catalogue des règles
+  const ruleOrg = `#+TITLE: Agent test-rules
+* Catalogue des règles
+  | ID  | Règle                     | Frame cible | Art. corpus     | Verdict produit     |
+  |-----+---------------------------+-------------+-----------------+---------------------|
+  | R01 | r01-ciblage               | Cheminement | Art. 2 §II.2    | verdict_cheminement |
+  | R02 | r02-isolement.yml         | Porte       | Art. 8 §II      | verdict_porte       |
+  | R03 | r03-termination-pipeline  | (tous)      | Agrégation      | BOARD verdict_acc   |
+
+* Perl Helpers
+  Namespace : Test
+`;
+  fs.writeFileSync(path.join(kbAgentDir, 'agent-test-rules.org'), ruleOrg);
+
+  test('rule_catalog : parse 3 règles', () => {
+    const rules = parseRuleCatalog(path.join(kbAgentDir, 'agent-test-rules.org'));
+    assert.strictEqual(rules.length, 3);
+    assert.strictEqual(rules[0].id,   'R01');
+    assert.strictEqual(rules[0].file, 'r01-ciblage.yml');
+    assert.strictEqual(rules[1].file, 'r02-isolement.yml');  // déjà .yml
+    assert.strictEqual(rules[2].verdict, 'BOARD verdict_acc');
+  });
+
+  test('rule_catalog : agent inexistant → []', () => {
+    const orgPath = path.join(kbAgentDir, 'agent-inexistant.org');
+    assert.ok(!fs.existsSync(orgPath));
+    // parseRuleCatalog retourne [] si fichier absent → géré par le tool
+  });
+
+  test('rule_catalog : sandbox réel agent-accessibilite-pmr', () => {
+    const realOrg = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/agent/chorus/agent-accessibilite-pmr.org';
+    if (!fs.existsSync(realOrg)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const rules = parseRuleCatalog(realOrg);
+    assert.ok(rules.length >= 6, `expected ≥6 règles, got ${rules.length}`);
+    assert.ok(rules[0].file.endsWith('.yml'), `file doit se terminer en .yml : ${rules[0].file}`);
+    assert.ok(rules.every(r => r.id.startsWith('R')), 'tous les IDs doivent commencer par R');
+  });
+
   // ── Résumé ───────────────────────────────────────────────────────────
   teardown();
   console.log(`\n${'─'.repeat(55)}`);

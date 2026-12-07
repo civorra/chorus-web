@@ -339,4 +339,96 @@ function registerKbAllAgentsTool(srv) {
   );
 }
 
-module.exports = { registerKbAgentTools, registerKbAllAgentsTool, parseAgentOrg };
+// ── Tool : chorus_kb_rule_catalog ────────────────────────────────────────
+
+function registerKbRuleCatalogTool(srv) {
+  const { z } = require('zod');  // lazy — disponible dans mcp/node_modules
+
+  srv.tool(
+    'chorus_kb_rule_catalog',
+    'Retourne le catalogue de règles d\'un agent KB (section * Catalogue des règles du .org). ' +
+    'Utilisé par chorus-audit-rules Phase 2.1 et chorus-kb-maintenance Phase 5.2 pour vérifier ' +
+    'la bijection YAML ↔ Rule Catalog sans charger tout le .org.',
+    {
+      sandbox: z.string().describe('Nom du sandbox'),
+      agent:   z.string().describe('Slug de l\'agent (ex: agent-accessibilite-pmr)'),
+    },
+    async ({ sandbox, agent }) => {
+      const start = Date.now();
+      let ok = true; let errorCode = null;
+      try {
+        const orgPath = path.join(SANDBOXES_DIR(), sandbox, 'agent', 'chorus', `${agent}.org`);
+        if (!fs.existsSync(orgPath)) {
+          ok = false; errorCode = 'NOT_FOUND';
+          return { content: [{ type: 'text', text: JSON.stringify({
+            error: 'NOT_FOUND',
+            message: `Agent org non trouvé : ${agent}.org dans sandbox "${sandbox}"`,
+          }) }] };
+        }
+        const rules = parseRuleCatalog(orgPath);
+        return { content: [{ type: 'text', text: JSON.stringify({
+          agent,
+          sandbox,
+          rules,
+          rule_count: rules.length,
+        }) }] };
+      } catch (err) {
+        ok = false; errorCode = 'PARSE_ERROR';
+        return { content: [{ type: 'text', text: JSON.stringify({
+          error: 'PARSE_ERROR', message: err.message,
+        }) }] };
+      } finally {
+        logToolCall({ tool: 'chorus_kb_rule_catalog', args: { sandbox, agent },
+          ok, error_code: errorCode, duration_ms: Date.now() - start });
+      }
+    }
+  );
+}
+
+/**
+ * Parse la section "* Catalogue des règles" d'un fichier .org.
+ * Retourne [{id, file, frame, corpus_ref, verdict}]
+ * - id         : "R01" (colonne 1)
+ * - file       : "r01-cheminement-ext.yml" (colonne 2 + ".yml")
+ * - frame      : "Cheminement" (colonne 3)
+ * - corpus_ref : "Art. 2 §II.2 arrête-PMR" (colonne 4)
+ * - verdict    : "verdict_cheminement" (colonne 5)
+ */
+function parseRuleCatalog(orgPath) {
+  const content = fs.readFileSync(orgPath, 'utf8');
+  const lines   = content.split('\n');
+
+  // Trouver la section * Catalogue des règles (ou * Catalogue de règles)
+  const start = lines.findIndex(l => /^\*\s+Catalogue\s+des?\s+règles\b/i.test(l.trim()));
+  if (start === -1) return [];
+
+  // Fin = prochaine section level 1
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^\*\s+\S/.test(lines[i])) { end = i; break; }
+  }
+
+  const rows = lines.slice(start, end)
+    .filter(l => l.trim().startsWith('|') && !/^\|[-+:]+\|?$/.test(l.trim()))
+    .map(l => l.trim().split('|').slice(1, -1).map(c => c.trim()));
+
+  const rules = [];
+  for (const cells of rows) {
+    if (!cells[0] || cells[0] === 'ID' || cells[0] === '#') continue;
+    const id    = cells[0].trim();
+    const slug  = cells[1] ? cells[1].trim() : '';
+    // Ajouter .yml si absent
+    const file  = slug ? (slug.endsWith('.yml') ? slug : `${slug}.yml`) : '';
+    rules.push({
+      id,
+      file,
+      frame:      cells[2] ? cells[2].trim() : '',
+      corpus_ref: cells[3] ? cells[3].trim() : '',
+      verdict:    cells[4] ? cells[4].trim() : '',
+    });
+  }
+  return rules;
+}
+
+module.exports = { registerKbAgentTools, registerKbAllAgentsTool,
+                   registerKbRuleCatalogTool, parseAgentOrg, parseRuleCatalog };
