@@ -1587,11 +1587,7 @@ function _setThesaurusAutonomousMode(checked) {
 
 async function startThesaurusAssistant(forceRefresh = false) {
   const proj = currentProject, sb = currentSandbox;
-  console.log('[WEB-033] startThesaurusAssistant — proj:', proj?.id ?? 'NULL', '/ sb:', sb?.id ?? 'NULL');
-  if (!proj || !sb) {
-    console.warn('[WEB-033] EARLY RETURN — currentProject ou currentSandbox null');
-    return;
-  }
+  if (!proj || !sb) return;
 
   // WEB-025d: invalider le cache avant le restart pour relire les termes restants
   if (forceRefresh) await _refreshThesaurusCache(sb, proj);
@@ -1600,10 +1596,7 @@ async function startThesaurusAssistant(forceRefresh = false) {
   const cacheKey = `${sb.id}/${proj.entity}/${proj.id}`;
   const cached = _pvThesaurusCache[cacheKey];
   const pending = cached?.pending || [];
-  console.log('[WEB-033] cacheKey:', cacheKey, '/ cached:', !!cached, '/ pending.length:', pending.length);
-
   if (!pending.length) {
-    console.warn('[WEB-033] pending vide — cache non chargé ou thésaurus vide');
     lvlTermAppend('✅ Tous les termes du thésaurus ont été traités.', 'ok');
     return;
   }
@@ -1681,9 +1674,7 @@ async function startThesaurusAssistant(forceRefresh = false) {
   ].join('\n');
 
   // WEB-033 : mode autonome → passe LLM via endpoint Express, sans terminal ECA
-  console.log('[WEB-033] autonomous:', autonomous, '/ pending:', pending.length);
   if (autonomous) {
-    console.log('[WEB-033] MODE AUTONOME → fetch mcp-assist');
 
     // Ouvrir le terminal immédiatement pour visibilité — même en mode autonome
     openLevelTerminal('project', {
