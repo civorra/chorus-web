@@ -1689,9 +1689,8 @@ async function startThesaurusAssistant(forceRefresh = false) {
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ entityId: proj.entity, projId: proj.id }),
     })
-      .then(r => { console.log('[WEB-033] fetch status:', r.status); return r.json(); })
+      .then(r => r.json())
       .then(data => {
-        console.log('[WEB-033] mcp-assist response:', JSON.stringify(data).slice(0, 200));
         if (!data.ok) {
           lvlTermAppend(`❌ Erreur endpoint : ${data.error} — ${data.message || ''}`, 'error');
           lvlTermAppend(`⟳ Fallback → terminal interactif autonome`, 'info');
@@ -1733,7 +1732,6 @@ async function startThesaurusAssistant(forceRefresh = false) {
   }
 
   // Mode interactif : terminal ECA classique
-  console.log('[WEB-033] MODE INTERACTIF → openLevelTerminal');
   openLevelTerminal('project', {
     sbId:     sb.id,
     entityId: proj.entity,
