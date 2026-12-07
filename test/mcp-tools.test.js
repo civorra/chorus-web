@@ -1,59 +1,30 @@
 /**
- * test/mcp-tools.test.js — Tests d'intégration pour server/routes/mcp-tools.js
+ * test/mcp-tools.test.js — Tests unitaires WEB-036 (mcp/ container)
  *
- * Crée des fixtures temporaires dans /tmp/chorus-test-sandbox, appelle les
- * handlers Express en mode "injection directe" (sans démarrer le serveur HTTP).
+ * Couvre : mcp/guards.js + mcp/tools/thesaurus.js + mcp/tools/audit.js
+ * Les tests des routes Express (WEB-033 / WEB-035) sont dans leurs propres fichiers :
+ *   test/audit-patch.test.js      (feat/WEB-035-patch-audit-no-terminal)
+ *   test/thesaurus-assist.test.js (feat/WEB-033-thesaurus-mcp-assist)
  *
  * Lancer : SANDBOXES=/tmp/chorus-test-sandbox node test/mcp-tools.test.js
  */
 
 'use strict';
 
-const fs      = require('fs');
-const path    = require('path');
-const assert  = require('assert');
-const http    = require('http');
+const fs     = require('fs');
+const path   = require('path');
+const assert = require('assert');
 
-// ── Setup : sandbox de test ───────────────────────────────────────────────
-const SANDBOXES = '/tmp/chorus-test-sandbox';
-process.env.SANDBOXES = SANDBOXES;
+process.env.SANDBOXES  = '/tmp/chorus-test-sandbox';
 process.env.CHORUS_HOME = '/tmp/chorus-test';
-process.env.ECA_SERVER_URL = 'http://localhost:7777';
-process.env.ECA_REMOTE_PASSWORD = 'test';
 
-const SB_ID   = 'test-sb';
-const ENTITY  = 'batiment';
-const PROJ_ID = 'project-import-test-001';
+const SB_ID  = 'test-sb';
+const ENTITY = 'batiment';
 
-const sbPath      = path.join(SANDBOXES, SB_ID);
-const workDir     = path.join(sbPath, 'workspace', ENTITY);
-const projFile    = path.join(workDir, `${PROJ_ID}.json`);
-const thesFile    = path.join(workDir, 'thesaurus.org');
+const sbPath  = path.join(process.env.SANDBOXES, SB_ID);
+const workDir = path.join(sbPath, 'workspace', ENTITY);
+const thesFile = path.join(workDir, 'thesaurus.org');
 
-// ── Fixture : projet avec _audit.gaps_comblables_detail ───────────────────
-const projectFixture = {
-  _import: { source_file: 'test.pdf', date: '2026-12-07' },
-  _audit: {
-    run:  true,
-    date: '2026-12-07',
-    gaps_comblables: 2,
-    gaps_partiels:   0,
-    gaps_absents:    0,
-    gaps_mapping:    0,
-    patches_applied: 0,
-    patch_applied:   false,
-    gaps_comblables_detail: [
-      { element: 'elem-01', slot: 'surface_m2',    valeur: 150,    justification: 'page 3' },
-      { element: 'elem-02', slot: 'nb_etages',     valeur: 2,      justification: 'page 7' },
-    ],
-  },
-  elements: [
-    { id: 'elem-01', type_element: 'batiment', surface_m2: null, nb_etages: 2 },
-    { id: 'elem-02', type_element: 'batiment', surface_m2: 300,  nb_etages: null },
-  ],
-};
-
-// ── Fixture : thésaurus avec entrée Pending ───────────────────────────────
 const thesaurusFixture = `#+TITLE: Thésaurus test
 #+UPDATED: 2026-12-07
 
@@ -77,168 +48,44 @@ const thesaurusFixture = `#+TITLE: Thésaurus test
 `;
 
 // ── Helpers ───────────────────────────────────────────────────────────────
-let passed = 0;
-let failed = 0;
+let passed = 0, failed = 0;
 
 function test(name, fn) {
-  try {
-    fn();
-    console.log(`  ✅ ${name}`);
-    passed++;
-  } catch (err) {
-    console.error(`  ❌ ${name}`);
-    console.error(`     ${err.message}`);
-    failed++;
-  }
+  try { fn(); console.log(`  ✅ ${name}`); passed++; }
+  catch (e) { console.error(`  ❌ ${name}\n     ${e.message}`); failed++; }
 }
-
 async function testAsync(name, fn) {
-  try {
-    await fn();
-    console.log(`  ✅ ${name}`);
-    passed++;
-  } catch (err) {
-    console.error(`  ❌ ${name}`);
-    console.error(`     ${err.message}`);
-    failed++;
-  }
+  try { await fn(); console.log(`  ✅ ${name}`); passed++; }
+  catch (e) { console.error(`  ❌ ${name}\n     ${e.message}`); failed++; }
 }
 
-// Mock request / response Express
-function mockReq(params = {}, body = {}) {
-  return { params, body };
-}
-function mockRes() {
-  const r = { _status: 200, _json: null };
-  r.status = (s) => { r._status = s; return r; };
-  r.json   = (j) => { r._json = j; return r; };
-  return r;
-}
-
-// ── Setup des fixtures ────────────────────────────────────────────────────
-function setupFixtures() {
-  fs.rmSync(SANDBOXES, { recursive: true, force: true });
+function setup() {
+  fs.rmSync(process.env.SANDBOXES, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
-  fs.writeFileSync(projFile, JSON.stringify(projectFixture, null, 2));
   fs.writeFileSync(thesFile, thesaurusFixture);
   console.log(`📁 Fixtures créées dans ${workDir}`);
 }
+function teardown() { fs.rmSync(process.env.SANDBOXES, { recursive: true, force: true }); }
 
-function teardown() {
-  fs.rmSync(SANDBOXES, { recursive: true, force: true });
-}
-
-// ── Charger les routes (après avoir positionné SANDBOXES) ─────────────────
-// On extrait les handlers directement du router pour les tester sans HTTP
-function extractHandlers() {
-  // Clear require cache pour relire avec les nouvelles env vars
-  delete require.cache[require.resolve('../chorus/fs')];
-  delete require.cache[require.resolve('../chorus')];
-  delete require.cache[require.resolve('../server/routes/mcp-tools')];
-
-  const router = require('../server/routes/mcp-tools');
-  const handlers = {};
-  for (const layer of router.stack) {
-    if (!layer.route) continue;
-    const routePath   = layer.route.path;
-    const routeMethod = Object.keys(layer.route.methods)[0]; // 'patch' ou 'post'
-    handlers[`${routeMethod}:${routePath}`] = layer.route.stack[0].handle;
-  }
-  return handlers;
-}
-
-// ── TESTS ─────────────────────────────────────────────────────────────────
-
+// ═══════════════════════════════════════════════════════════════════════════
 async function runTests() {
-  setupFixtures();
+  setup();
 
-  console.log('\n── Test WEB-035 : patch-comblables ─────────────────────────');
-  const handlers = extractHandlers();
-  const patchHandler = handlers['patch:/sandboxes/:sbId/projects/:projId/audit/patch-comblables'];
-
-  if (!patchHandler) {
-    console.error('❌ Handler patch-comblables introuvable dans le router');
-    failed++;
-  } else {
-
-    // Test 1 : entityId manquant → 400
-    test('400 si entityId manquant', () => {
-      const req = mockReq({ sbId: SB_ID, projId: PROJ_ID }, {});
-      const res = mockRes();
-      patchHandler(req, res);
-      assert.strictEqual(res._status, 400, `attendu 400, got ${res._status}`);
-      assert.ok(res._json.error, 'doit avoir un champ error');
-    });
-
-    // Test 2 : sandbox inexistant → 404
-    test('404 si sandbox inexistant', () => {
-      const req = mockReq({ sbId: 'inexistant', projId: PROJ_ID }, { entityId: ENTITY });
-      const res = mockRes();
-      patchHandler(req, res);
-      assert.strictEqual(res._status, 404, `attendu 404, got ${res._status}`);
-    });
-
-    // Test 3 : WIP lock → 423
-    test('423 si .chorus-wip.md présent', () => {
-      const wipPath = path.join(sbPath, '.chorus-wip.md');
-      fs.writeFileSync(wipPath, '# WIP\n');
-      const req = mockReq({ sbId: SB_ID, projId: PROJ_ID }, { entityId: ENTITY });
-      const res = mockRes();
-      patchHandler(req, res);
-      fs.unlinkSync(wipPath);
-      assert.strictEqual(res._status, 423, `attendu 423, got ${res._status}`);
-      assert.strictEqual(res._json.error, 'WIP_LOCKED');
-    });
-
-    // Test 4 : patch nominal → 200 + 2 patchés
-    test('patch nominal : 2 gaps comblables appliqués', () => {
-      const req = mockReq({ sbId: SB_ID, projId: PROJ_ID }, { entityId: ENTITY });
-      const res = mockRes();
-      patchHandler(req, res);
-      assert.strictEqual(res._status, 200, `attendu 200, got ${res._status}: ${JSON.stringify(res._json)}`);
-      assert.ok(res._json.ok, 'ok doit être true');
-      assert.strictEqual(res._json.patched, 2, `attendu 2 patchés, got ${res._json.patched}`);
-    });
-
-    // Test 5 : vérifier que le JSON projet est bien modifié
-    test('project JSON effectivement modifié sur disque', () => {
-      const data = JSON.parse(fs.readFileSync(projFile, 'utf8'));
-      const e01 = data.elements.find(e => e.id === 'elem-01');
-      const e02 = data.elements.find(e => e.id === 'elem-02');
-      assert.strictEqual(e01.surface_m2, 150, `surface_m2 devrait être 150, got ${e01.surface_m2}`);
-      assert.strictEqual(e02.nb_etages,  2,   `nb_etages devrait être 2, got ${e02.nb_etages}`);
-      assert.ok(data._audit.patch_applied,     '_audit.patch_applied devrait être true');
-      assert.strictEqual(data._audit.patches_applied, 2);
-    });
-
-    // Test 6 : re-appel → 0 gaps (gaps_comblables_detail vidé)
-    test('re-appel après patch complet → 0 gaps à patcher', () => {
-      const req = mockReq({ sbId: SB_ID, projId: PROJ_ID }, { entityId: ENTITY });
-      const res = mockRes();
-      patchHandler(req, res);
-      assert.strictEqual(res._status, 200);
-      assert.strictEqual(res._json.patched, 0);
-    });
-  }
-
-  console.log('\n── Test WEB-035 : guards.js (MCP server) ───────────────────');
+  // ── mcp/guards.js ────────────────────────────────────────────────────
+  console.log('\n── mcp/guards.js ───────────────────────────────────────────');
   const { checkWipLock, checkWhitelist, atomicWrite } = require('../mcp/guards');
 
   test('checkWipLock : pass si pas de .chorus-wip.md', () => {
-    // Pas d'erreur attendue
-    checkWipLock(SB_ID); // devrait passer (pas de wip dans le sandbox test)
+    checkWipLock(SB_ID);
   });
 
-  test('checkWipLock : throw WIP_LOCKED si .chorus-wip.md présent', () => {
-    const wipPath = path.join(sbPath, '.chorus-wip.md');
-    fs.writeFileSync(wipPath, '# WIP\n');
-    try {
-      let threw = false;
-      try { checkWipLock(SB_ID); } catch (e) { threw = true; assert.strictEqual(e.code, 'WIP_LOCKED'); }
-      assert.ok(threw, 'devrait lever une erreur WIP_LOCKED');
-    } finally {
-      fs.unlinkSync(wipPath);
-    }
+  test('checkWipLock : WIP_LOCKED si .chorus-wip.md présent', () => {
+    const wip = path.join(sbPath, '.chorus-wip.md');
+    fs.writeFileSync(wip, '# WIP\n');
+    let threw = false;
+    try { checkWipLock(SB_ID); } catch (e) { threw = true; assert.strictEqual(e.code, 'WIP_LOCKED'); }
+    fs.unlinkSync(wip);
+    assert.ok(threw, 'doit lever WIP_LOCKED');
   });
 
   test('checkWhitelist : accepte workspace/<entity>/thesaurus.org', () => {
@@ -251,88 +98,139 @@ async function runTests() {
 
   test('checkWhitelist : refuse agent/chorus/agent.org', () => {
     let threw = false;
-    try { checkWhitelist('agent/chorus/agent.org'); } catch (e) { threw = true; assert.strictEqual(e.code, 'WHITELIST_VIOLATION'); }
-    assert.ok(threw, 'devrait lever WHITELIST_VIOLATION');
+    try { checkWhitelist('agent/chorus/agent.org'); }
+    catch (e) { threw = true; assert.strictEqual(e.code, 'WHITELIST_VIOLATION'); }
+    assert.ok(threw);
   });
 
   test('checkWhitelist : refuse rules/slug/R01.yml', () => {
     let threw = false;
-    try { checkWhitelist('rules/agent/R01-test.yml'); } catch (e) { threw = true; }
-    assert.ok(threw, 'devrait lever une erreur sur rules/');
+    try { checkWhitelist('rules/agent/R01-test.yml'); } catch { threw = true; }
+    assert.ok(threw);
   });
 
   test('atomicWrite : écrit et renomme proprement', () => {
     const target = path.join(workDir, 'atomic-test.txt');
     atomicWrite(target, 'contenu test atomique');
-    assert.ok(fs.existsSync(target), 'fichier doit exister après atomicWrite');
+    assert.ok(fs.existsSync(target));
     assert.strictEqual(fs.readFileSync(target, 'utf8'), 'contenu test atomique');
-    assert.ok(!fs.existsSync(`${target}.mcp.tmp`), 'fichier .tmp ne doit pas subsister');
+    assert.ok(!fs.existsSync(`${target}.mcp.tmp`));
     fs.unlinkSync(target);
   });
 
-  console.log('\n── Test MCP server : chorus_thesaurus_resolve ──────────────');
-  // Tester les fonctions cœur directement (sans zod, sans McpServer)
+  // ── mcp/tools/thesaurus.js ───────────────────────────────────────────
+  console.log('\n── mcp/tools/thesaurus.js ──────────────────────────────────');
   const { resolveThesaurus, addThesaurus } = require('../mcp/tools/thesaurus');
 
-  await testAsync('chorus_thesaurus_resolve : term Pending → Confirmed', async () => {
+  await testAsync('resolveThesaurus : Pending → Confirmed', async () => {
     fs.writeFileSync(thesFile, thesaurusFixture);
-    const result = await resolveThesaurus({
-      sandbox: SB_ID, entity: ENTITY,
-      term: 'Surface habitable', decision: 'confirmed',
-      alias: 'batiment', source_import: 'import-report-001',
+    const r = await resolveThesaurus({
+      sandbox: SB_ID, entity: ENTITY, term: 'Surface habitable',
+      decision: 'confirmed', alias: 'batiment', source_import: 'import-report-001',
     });
-    const parsed = JSON.parse(result.content[0].text);
-    assert.ok(parsed.ok, `attendu ok=true, got: ${JSON.stringify(parsed)}`);
-    assert.ok(typeof parsed.entries_count === 'number', 'entries_count doit être un nombre');
-    const content = fs.readFileSync(thesFile, 'utf8');
-    assert.ok(content.includes('Surface habitable'), 'Surface habitable doit être dans Aliases');
-    assert.ok(!content.includes('Surface habitable | type_element: batiment | ⚠️'), 'ne doit plus être en Pending');
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(p.ok, JSON.stringify(p));
+    assert.ok(typeof p.entries_count === 'number');
+    const c = fs.readFileSync(thesFile, 'utf8');
+    assert.ok(c.includes('Surface habitable'));
+    assert.ok(!c.match(/Surface habitable.*⚠️/));
   });
 
-  await testAsync('chorus_thesaurus_resolve : term inexistant → NOT_FOUND', async () => {
-    const result = await resolveThesaurus({
-      sandbox: SB_ID, entity: ENTITY,
-      term: 'TermeInexistant', decision: 'confirmed', alias: 'batiment',
+  await testAsync('resolveThesaurus : terme inexistant → NOT_FOUND', async () => {
+    const r = await resolveThesaurus({
+      sandbox: SB_ID, entity: ENTITY, term: 'TermeInexistant',
+      decision: 'confirmed', alias: 'batiment',
     });
-    const parsed = JSON.parse(result.content[0].text);
-    assert.ok(!parsed.ok, 'attendu ok=false');
-    assert.strictEqual(parsed.error, 'NOT_FOUND');
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(!p.ok);
+    assert.strictEqual(p.error, 'NOT_FOUND');
   });
 
-  await testAsync('chorus_thesaurus_resolve : out_of_scope → Out-of-scope section', async () => {
-    const result = await resolveThesaurus({
-      sandbox: SB_ID, entity: ENTITY,
-      term: 'Nombre d\'étages', decision: 'out_of_scope',
-      source_import: 'import-report-001',
+  await testAsync("resolveThesaurus : out_of_scope → Out-of-scope section", async () => {
+    const r = await resolveThesaurus({
+      sandbox: SB_ID, entity: ENTITY, term: "Nombre d'étages",
+      decision: 'out_of_scope', source_import: 'import-report-001',
     });
-    const parsed = JSON.parse(result.content[0].text);
-    assert.ok(parsed.ok, `attendu ok=true, got: ${JSON.stringify(parsed)}`);
-    const content = fs.readFileSync(thesFile, 'utf8');
-    assert.ok(content.includes("Nombre d'étages"), 'terme doit être dans Out-of-scope');
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(p.ok, JSON.stringify(p));
+    const c = fs.readFileSync(thesFile, 'utf8');
+    assert.ok(c.includes("Nombre d'étages"));
   });
 
-  await testAsync('chorus_thesaurus_add : ajoute alias direct', async () => {
-    const result = await addThesaurus({
+  await testAsync('addThesaurus : ajoute alias direct en Confirmed', async () => {
+    const r = await addThesaurus({
       sandbox: SB_ID, entity: ENTITY,
       term: 'Hauteur sous plafond', alias: 'batiment', level: 2,
     });
-    const parsed = JSON.parse(result.content[0].text);
-    assert.ok(parsed.ok, `attendu ok=true, got: ${JSON.stringify(parsed)}`);
-    const content = fs.readFileSync(thesFile, 'utf8');
-    assert.ok(content.includes('Hauteur sous plafond'), 'alias doit être dans Aliases');
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(p.ok, JSON.stringify(p));
+    assert.ok(fs.readFileSync(thesFile, 'utf8').includes('Hauteur sous plafond'));
   });
 
-  await testAsync('chorus_thesaurus_add : doublon → CONFLICT', async () => {
-    const result = await addThesaurus({
+  await testAsync('addThesaurus : doublon → CONFLICT', async () => {
+    const r = await addThesaurus({
       sandbox: SB_ID, entity: ENTITY,
       term: 'Hauteur sous plafond', alias: 'batiment', level: 2,
     });
-    const parsed = JSON.parse(result.content[0].text);
-    assert.ok(!parsed.ok, 'attendu ok=false');
-    assert.strictEqual(parsed.error, 'CONFLICT');
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(!p.ok);
+    assert.strictEqual(p.error, 'CONFLICT');
   });
 
-  // ── Résumé ──────────────────────────────────────────────────────────────
+  // ── mcp/tools/audit.js ───────────────────────────────────────────────
+  console.log('\n── mcp/tools/audit.js ──────────────────────────────────────');
+  const { patchAudit } = require('../mcp/tools/audit');
+
+  // Créer un project-import JSON de test
+  const projId   = 'project-import-test-001';
+  const projFile = path.join(workDir, `${projId}.json`);
+  const auditFixture = {
+    _audit: {
+      run: true, date: '2026-12-07', gaps_comblables: 1,
+      gaps: [{
+        id: 'gap-001', element_id: 'elem-01', field: 'surface_m2',
+        classification: 'comblable', suggested_value: 150, gap_status: 'pending',
+      }],
+    },
+    elements: [{ id: 'elem-01', type_element: 'batiment', surface_m2: null }],
+  };
+  fs.writeFileSync(projFile, JSON.stringify(auditFixture, null, 2));
+
+  await testAsync('patchAudit : patch gap comblable via gap_id', async () => {
+    const r = await patchAudit({
+      sandbox: SB_ID, project_file: `${projId}.json`,
+      gap_id: 'gap-001', value: 150,
+    });
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(p.ok, JSON.stringify(p));
+    assert.strictEqual(p.field_patched, 'elem-01.surface_m2');
+    assert.strictEqual(p.gap_status, 'resolved');
+    const data = JSON.parse(fs.readFileSync(projFile, 'utf8'));
+    assert.strictEqual(data.elements[0].surface_m2, 150);
+    assert.strictEqual(data._audit.gaps[0].gap_status, 'resolved');
+  });
+
+  await testAsync('patchAudit : gap déjà résolu → CONFLICT', async () => {
+    const r = await patchAudit({
+      sandbox: SB_ID, project_file: `${projId}.json`,
+      gap_id: 'gap-001', value: 999,
+    });
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(!p.ok);
+    assert.strictEqual(p.error, 'CONFLICT');
+  });
+
+  await testAsync('patchAudit : gap_id inexistant → NOT_FOUND', async () => {
+    const r = await patchAudit({
+      sandbox: SB_ID, project_file: `${projId}.json`,
+      gap_id: 'gap-inexistant', value: 0,
+    });
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(!p.ok);
+    assert.strictEqual(p.error, 'NOT_FOUND');
+  });
+
+  // ── Résumé ───────────────────────────────────────────────────────────
   teardown();
   console.log(`\n${'─'.repeat(55)}`);
   console.log(`Résultat : ${passed} ✅  ${failed} ❌  (total ${passed + failed})`);
@@ -340,6 +238,6 @@ async function runTests() {
 }
 
 runTests().catch(err => {
-  console.error('❌ Erreur fatale dans les tests :', err);
+  console.error('❌ Erreur fatale :', err.message);
   process.exit(1);
 });
