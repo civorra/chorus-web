@@ -266,4 +266,149 @@ function registerKbAgentTools(srv) {
   );
 }
 
-module.exports = { registerKbAgentTools, parseAgentOrg };
+// ── Tool : chorus_kb_all_agents ──────────────────────────────────────────
+
+function registerKbAllAgentsTool(srv) {
+  const { z } = require('zod');  // lazy — disponible dans mcp/node_modules
+
+  srv.tool(
+    'chorus_kb_all_agents',
+    'Retourne en 1 appel les données KB structurées de TOUS les agents d\'un sandbox (batch de chorus_kb_agent_slots). Utilisé par chorus-create-project et chorus-stress pour dériver les thresholds et frames sans charger N fichiers .org.',
+    {
+      sandbox: z.string().describe('Nom du sandbox'),
+    },
+    async ({ sandbox }) => {
+      const start = Date.now();
+      let ok = true; let errorCode = null;
+      try {
+        const agentDir = path.join(SANDBOXES_DIR(), sandbox, 'agent', 'chorus');
+        if (!fs.existsSync(agentDir)) {
+          return { content: [{ type: 'text', text: JSON.stringify({
+            agents: [], by_agent: {}, all_type_elements: [], all_slots: {},
+            reason: `agent/chorus/ absent dans sandbox "${sandbox}"`,
+          }) }] };
+        }
+
+        const orgFiles = fs.readdirSync(agentDir)
+          .filter(f => f.endsWith('.org') && f !== 'index.org')
+          .sort();
+
+        const by_agent = {};
+        const all_type_elements = new Set();
+        const all_slots = {};
+
+        for (const f of orgFiles) {
+          const slug = f.replace(/\.org$/, '');
+          try {
+            const data = parseAgentOrg(path.join(agentDir, f));
+            by_agent[slug] = {
+              slots:         data.slots,
+              frames:        data.frames,
+              type_elements: data.type_elements,
+              slot_count:    Object.keys(data.slots).length,
+              frame_count:   Object.keys(data.frames).length,
+            };
+            data.type_elements.forEach(t => all_type_elements.add(t));
+            Object.assign(all_slots, data.slots);
+          } catch (err) {
+            by_agent[slug] = { error: err.message, slots: {}, frames: {}, type_elements: [] };
+          }
+        }
+
+        const result = {
+          sandbox,
+          agents:            orgFiles.map(f => f.replace(/\.org$/, '')),
+          by_agent,
+          all_type_elements: [...all_type_elements].sort(),
+          all_slots,
+          agent_count:       orgFiles.length,
+          total_type_elements: all_type_elements.size,
+          total_slots:       Object.keys(all_slots).length,
+        };
+        return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+      } catch (err) {
+        ok = false; errorCode = 'ERROR';
+        return { content: [{ type: 'text', text: JSON.stringify({
+          error: 'ERROR', message: err.message,
+        }) }] };
+      } finally {
+        logToolCall({ tool: 'chorus_kb_all_agents', args: { sandbox },
+          ok, error_code: errorCode, duration_ms: Date.now() - start });
+      }
+    }
+  );
+}
+
+// ── Tool : chorus_kb_rule_catalog ────────────────────────────────────────
+
+/**
+ * Parse le Catalogue de règles d'un fichier <slug>.org.
+ * Table org-mode attendue : | ID | fichier.yml | description |
+ * Accepte : "* Catalogue de règles", "* Catalogue des règles", variantes accentuées.
+ */
+function parseRuleCatalog(orgPath) {
+  const content = fs.readFileSync(orgPath, 'utf8');
+  const lines   = content.split('\n');
+
+  const catalogSection = extractSection(
+    lines,
+    /^\* Catalogue\s+(de|des)\s+r[èe]gles?\b/i,
+    1
+  );
+  const rows  = parseOrgTable(catalogSection);
+  const rules = [];
+
+  for (const row of rows) {
+    if (row.length < 2) continue;
+    const id   = row[0].trim();
+    const file = row[1].trim();
+    const desc = (row[2] || '').trim();
+    // Ignorer les lignes d'en-tête
+    if (!id || /^(ID|R[èe]gle|Regle|Rule)$/i.test(id)) continue;
+    if (!file || !file.endsWith('.yml')) continue;
+    rules.push({ id, file, description: desc });
+  }
+
+  return { rules, rule_count: rules.length };
+}
+
+function registerKbRuleCatalogTool(srv) {
+  const { z } = require('zod');  // lazy — disponible dans mcp/node_modules
+
+  srv.tool(
+    'chorus_kb_rule_catalog',
+    'Retourne le Catalogue de règles d\'un agent KB (ID, fichier .yml, description). Utilisé par chorus-audit-rules Phase 2.1 pour vérifier la bijection YAML ↔ Catalogue : chaque fichier .yml doit avoir une entrée, et vice-versa.',
+    {
+      sandbox: z.string().describe('Nom du sandbox (ex: 03-contruction-bois-HABITATION)'),
+      agent:   z.string().describe('Slug de l\'agent (ex: agent-acoustique)'),
+    },
+    async ({ sandbox, agent }) => {
+      const start = Date.now();
+      let ok = true; let errorCode = null;
+      try {
+        const orgPath = path.join(SANDBOXES_DIR(), sandbox, 'agent', 'chorus', `${agent}.org`);
+        if (!fs.existsSync(orgPath)) {
+          ok = false; errorCode = 'NOT_FOUND';
+          return { content: [{ type: 'text', text: JSON.stringify({
+            error:   'NOT_FOUND',
+            message: `Agent org non trouvé : ${agent}.org dans sandbox "${sandbox}"`,
+          }) }] };
+        }
+        const { rules, rule_count } = parseRuleCatalog(orgPath);
+        return { content: [{ type: 'text', text: JSON.stringify({
+          agent, sandbox, rules, rule_count,
+        }) }] };
+      } catch (err) {
+        ok = false; errorCode = 'PARSE_ERROR';
+        return { content: [{ type: 'text', text: JSON.stringify({
+          error: 'PARSE_ERROR', message: err.message,
+        }) }] };
+      } finally {
+        logToolCall({ tool: 'chorus_kb_rule_catalog', args: { sandbox, agent },
+          ok, error_code: errorCode, duration_ms: Date.now() - start });
+      }
+    }
+  );
+}
+
+module.exports = { registerKbAgentTools, registerKbAllAgentsTool, registerKbRuleCatalogTool, parseAgentOrg, parseRuleCatalog };
