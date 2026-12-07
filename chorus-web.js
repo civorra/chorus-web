@@ -1675,12 +1675,58 @@ async function startThesaurusAssistant(forceRefresh = false) {
     `⛔ Ne pas appeler chorus-import-project avant que toutes les décisions soient prises.`,
   ].join('\n');
 
+  // WEB-033 : mode autonome → passe LLM via endpoint Express, sans terminal ECA
+  if (autonomous) {
+    lvlTermAppend(`⏳ Analyse LLM en cours (${pending.length} terme(s) Pending)…`, 'info');
+    fetch(`${API}/api/sandboxes/${sb.id}/thesaurus/mcp-assist`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body:    JSON.stringify({ entityId: proj.entity, projId: proj.id }),
+    })
+      .then(r => r.json())
+      .then(data => {
+        if (!data.ok) {
+          lvlTermAppend(`❌ Erreur : ${data.error} — ${data.message || ''}`, 'error');
+          // Fallback terminal ECA
+          openLevelTerminal('project', {
+            sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
+            kind: 'thesaurus-assistant-auto',
+          }, autoCmd);
+          return;
+        }
+        [`✅ Passe LLM terminée :`,
+         `   • ${data.confirmed} terme(s) confirmé(s)`,
+         `   • ${data.out_of_scope} terme(s) hors périmètre`,
+         `   • ${data.pending_remaining} terme(s) laissé(s) en Pending (ambiguïté)`,
+         ...(data.errors?.length ? [`   ⚠️ ${data.errors.length} erreur(s) : ${data.errors.map(e => e.term).join(', ')}`] : []),
+        ].forEach(l => lvlTermAppend(l, 'ok'));
+
+        if (data.confirmed > 0) {
+          lvlTermAppend(`\n💡 Aliases confirmés → re-import recommandé.`, 'info');
+          setTimeout(() => _refreshThesaurusCache(sb, proj).then(() => {
+            if (data.pending_remaining === 0) startThesaurusPostImport(sb.id, proj.entity, proj.id);
+          }), 800);
+        }
+        if (data.pending_remaining > 0)
+          lvlTermAppend(`\n⏭ ${data.pending_remaining} terme(s) nécessitent le mode interactif.`, 'info');
+      })
+      .catch(err => {
+        lvlTermAppend(`❌ Erreur réseau : ${err.message} — fallback terminal ECA`, 'error');
+        openLevelTerminal('project', {
+          sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
+          kind: 'thesaurus-assistant-auto',
+        }, autoCmd);
+      });
+    return;
+  }
+
+  // Mode interactif : terminal ECA classique
   openLevelTerminal('project', {
     sbId:     sb.id,
     entityId: proj.entity,
     projId:   proj.id,
     projName: proj.name,
-    kind:     autonomous ? 'thesaurus-assistant-auto' : 'thesaurus-assistant',
+    kind:     'thesaurus-assistant',
   }, autoCmd);
 }
 

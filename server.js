@@ -39,13 +39,14 @@ const chorus  = require('./chorus');
 const auth    = require('./auth');
 
 // ── Routers ───────────────────────────────────────────────────
-const ecaRouter       = require('./server/routes/eca');
-const scanRouter      = require('./server/routes/scan');
-const thesaurusRouter = require('./server/routes/thesaurus');
-const projectsRouter  = require('./server/routes/projects');
-const terminalRouter  = require('./server/routes/terminal');
-const reportsRouter   = require('./server/routes/reports');
-const auditPatchRouter = require('./server/routes/audit-patch'); // WEB-035
+const ecaRouter        = require('./server/routes/eca');
+const scanRouter       = require('./server/routes/scan');
+const thesaurusRouter  = require('./server/routes/thesaurus');
+const projectsRouter   = require('./server/routes/projects');
+const terminalRouter   = require('./server/routes/terminal');
+const reportsRouter    = require('./server/routes/reports');
+const auditPatchRouter = require('./server/routes/audit-patch');       // WEB-035
+const thesAssistRouter = require('./server/routes/thesaurus-assist');  // WEB-033
 
 const app  = express();
 const PORT = parseInt(process.env.PORT || '3000');
@@ -67,7 +68,11 @@ app.use((req, res, next) => {
 app.use('/api/eca',     ecaRouter);
 app.use('/api',         scanRouter);
 app.use('/api',         thesaurusRouter);
+<<<<<<< HEAD
 app.use('/api',         auditPatchRouter); // WEB-035
+=======
+app.use('/api',         thesAssistRouter);  // WEB-033
+>>>>>>> feat/WEB-033-thesaurus-mcp-assist
 app.use('/api',         projectsRouter);
 app.use('/api',         terminalRouter);
 app.use('/api',         reportsRouter);
