@@ -93,5 +93,14 @@
         }
     },
 
+    // MCP — service chorus-mcp (réseau Docker Compose interne)
+    // Expose 5 tools : chorus_thesaurus_resolve · chorus_thesaurus_add ·
+    //   chorus_audit_patch · chorus_thesaurus_lookup · chorus_slot_registry
+    "mcpServers": {
+        "chorus": {
+            "url": "http://chorus-mcp:3002/mcp"
+        }
+    },
+
     "$schema": "https://eca.dev/config.json"
 }
