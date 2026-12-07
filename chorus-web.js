@@ -2394,15 +2394,16 @@ function startAudit(projId, withPatch = false) {
     })
       .then(r => r.json())
       .then(data => {
-        if (btn) {
-          btn.disabled    = false;
-          btn.textContent = data.ok ? `✅ ${data.patched} patché(s)` : '❌ Erreur';
-        }
         if (data.ok) {
+          if (btn) { btn.disabled = false; btn.textContent = `✅ ${data.patched} patché(s)`; }
           setTimeout(() => selectProject(projId), 600);
         } else {
-          console.error('[WEB-035] patch-comblables error:', data);
-          // Fallback terminal ECA si l'endpoint échoue
+          // Fallback terminal ECA — couvre :
+          //   NO_DETAIL  : _audit sans gaps_comblables_detail (skill ancien)
+          //   WIP_LOCKED : chorus-feed actif
+          //   toute autre erreur endpoint
+          if (btn) { btn.disabled = false; btn.textContent = '✅ Patch'; }
+          console.warn('[WEB-035] patch-comblables fallback terminal:', data.error, data.message);
           openLevelTerminal('sandbox', { sbId: sb.id },
             `chorus-audit-import ${sb.id} ${relFile} --patch`);
         }

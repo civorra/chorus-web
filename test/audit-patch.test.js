@@ -131,12 +131,25 @@ function runTests() {
   });
 
   test('400 si _audit absent', () => {
-    // Écrire un projet sans _audit
     fs.writeFileSync(projFile, JSON.stringify({ elements: [] }, null, 2));
     const res = mockRes();
     h(mockReq({ sbId: SB_ID, projId: PROJ_ID }, { entityId: ENTITY }), res);
     assert.strictEqual(res._status, 400);
-    // Remettre la fixture
+    fs.writeFileSync(projFile, JSON.stringify(projectFixture(), null, 2));
+  });
+
+  test('422 NO_DETAIL si gaps_comblables>0 mais detail vide (skill ancien)', () => {
+    // Simule un _audit écrit par une version ancienne sans gaps_comblables_detail
+    const ancient = {
+      _audit: { run: true, gaps_comblables: 3, patches_applied: 0, patch_applied: false,
+                gaps_comblables_detail: [] },
+      elements: [{ id: 'e1', type_element: 'batiment' }],
+    };
+    fs.writeFileSync(projFile, JSON.stringify(ancient, null, 2));
+    const res = mockRes();
+    h(mockReq({ sbId: SB_ID, projId: PROJ_ID }, { entityId: ENTITY }), res);
+    assert.strictEqual(res._status, 422);
+    assert.strictEqual(res._json.error, 'NO_DETAIL');
     fs.writeFileSync(projFile, JSON.stringify(projectFixture(), null, 2));
   });
 

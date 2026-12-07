@@ -74,6 +74,20 @@ router.patch('/sandboxes/:sbId/projects/:projId/audit/patch-comblables', (req, r
 
   // Source : gaps_comblables_detail [{element, slot, valeur, justification}]
   const detail   = Array.isArray(audit.gaps_comblables_detail) ? audit.gaps_comblables_detail : [];
+
+  // Cas : compteur > 0 mais détail vide ET patch pas encore appliqué
+  // → _audit produit par une version ancienne du skill sans gaps_comblables_detail.
+  // Le patch programmatique est impossible — fallback terminal ECA.
+  // ⛔ Ne pas déclencher si patch_applied=true (tout déjà patché → idempotent).
+  if (!detail.length && (audit.gaps_comblables ?? 0) > 0 && !audit.patch_applied) {
+    return res.status(422).json({
+      ok:    false,
+      error: 'NO_DETAIL',
+      message: `gaps_comblables=${audit.gaps_comblables} mais gaps_comblables_detail vide — ` +
+        'version du skill chorus-audit-import trop ancienne. Utiliser le terminal ECA.',
+    });
+  }
+
   if (!detail.length) {
     return res.json({ ok: true, patched: 0, message: 'Aucun gap comblable à patcher' });
   }
