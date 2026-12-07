@@ -1,0 +1,19 @@
+{
+  "name": "chorus-mcp",
+  "version": "1.0.0",
+  "description": "Chorus MCP write-tools service — chorus_thesaurus_resolve · add · chorus_audit_patch",
+  "main": "index.js",
+  "license": "Artistic-2.0",
+  "scripts": {
+    "start": "node index.js",
+    "dev":   "node --watch index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "express": "^4.19.2",
+    "zod": "^3.22.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
