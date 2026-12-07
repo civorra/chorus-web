@@ -14,8 +14,8 @@
 'use strict';
 
 const express = require('express');
-const { McpServer }                    = require('@modelcontextprotocol/sdk/server/mcp');
-const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp');
+const { McpServer }                    = require('@modelcontextprotocol/sdk/server/mcp.js');
+const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const { registerThesaurusTools }        = require('./tools/thesaurus');
 const { registerAuditTools }            = require('./tools/audit');
 
