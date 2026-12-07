@@ -1685,19 +1685,13 @@ async function startThesaurusAssistant(forceRefresh = false) {
   if (autonomous) {
     console.log('[WEB-033] MODE AUTONOME → fetch mcp-assist');
 
-    // Affichage inline — bouton + div résultat (pas de terminal en mode autonome)
-    const assistBtn = document.querySelector('button[onclick="startThesaurusAssistant()"]');
-    const resultId  = 'thes-assist-result';
-    let resultDiv   = document.getElementById(resultId);
-    if (!resultDiv) {
-      resultDiv = document.createElement('div');
-      resultDiv.id = resultId;
-      resultDiv.style.cssText = 'font-size:12px;margin-top:6px;padding:6px 8px;border-radius:4px;';
-      assistBtn?.parentNode?.insertBefore(resultDiv, assistBtn.nextSibling);
-    }
-    if (assistBtn) { assistBtn.disabled = true; assistBtn.textContent = '⏳'; }
-    resultDiv.style.background = 'var(--surface-alt, #f5f5f5)';
-    resultDiv.textContent = `⏳ Analyse LLM en cours (${pending.length} terme(s) Pending)…`;
+    // Ouvrir le terminal immédiatement pour visibilité — même en mode autonome
+    openLevelTerminal('project', {
+      sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
+      kind: 'thesaurus-assistant-auto',
+    }, null);  // null = pas d'autoCmd envoyé à ECA, juste ouvrir le terminal
+    lvlTermAppend(`⏳ Passe LLM autonome en cours — ${pending.length} terme(s) Pending…`, 'info');
+    lvlTermAppend(`   Sandbox : ${sb.id} · Entity : ${proj.entity}`, 'info');
 
     fetch(`${API}/api/sandboxes/${sb.id}/thesaurus/mcp-assist`, {
       method:  'POST',
@@ -1707,26 +1701,29 @@ async function startThesaurusAssistant(forceRefresh = false) {
       .then(r => { console.log('[WEB-033] fetch status:', r.status); return r.json(); })
       .then(data => {
         console.log('[WEB-033] mcp-assist response:', JSON.stringify(data).slice(0, 200));
-        if (assistBtn) { assistBtn.disabled = false; assistBtn.textContent = '🤖 Assistant'; }
         if (!data.ok) {
-          resultDiv.style.background = 'var(--error-bg, #fff0f0)';
-          resultDiv.textContent = `❌ ${data.error} — ${data.message || ''} — fallback terminal`;
-          // Fallback terminal ECA
+          lvlTermAppend(`❌ Erreur endpoint : ${data.error} — ${data.message || ''}`, 'error');
+          lvlTermAppend(`⟳ Fallback → terminal interactif autonome`, 'info');
+          // Réutiliser le terminal déjà ouvert avec l'autoCmd
           openLevelTerminal('project', {
             sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
             kind: 'thesaurus-assistant-auto',
           }, autoCmd);
           return;
         }
-        // Affichage inline du résultat
-        const lines = [
-          `✅ Passe LLM terminée : ${data.confirmed} confirmé(s) · ${data.out_of_scope} hors périmètre · ${data.pending_remaining} en attente`,
-          ...(data.errors?.length ? [`⚠️ ${data.errors.length} erreur(s) : ${data.errors.map(e => e.term).join(', ')}`] : []),
-          ...(data.pending_remaining > 0 ? [`⏭ ${data.pending_remaining} terme(s) nécessitent le mode interactif`] : []),
-          ...(data.confirmed > 0 ? ['💡 Aliases confirmés → re-import recommandé'] : []),
-        ];
-        resultDiv.style.background = 'var(--success-bg, #f0fff4)';
-        resultDiv.innerHTML = lines.map(l => `<div>${escapeHtml(l)}</div>`).join('');
+        // Résultats dans le terminal
+        lvlTermAppend(``, 'ok');
+        lvlTermAppend(`✅ Passe LLM terminée :`, 'ok');
+        lvlTermAppend(`   • ${data.confirmed} terme(s) confirmé(s)`, 'ok');
+        lvlTermAppend(`   • ${data.out_of_scope} terme(s) hors périmètre`, 'ok');
+        lvlTermAppend(`   • ${data.pending_remaining} terme(s) laissé(s) en Pending`, data.pending_remaining > 0 ? 'warn' : 'ok');
+        if (data.errors?.length)
+          lvlTermAppend(`   ⚠️ ${data.errors.length} erreur(s) : ${data.errors.map(e => e.term).join(', ')}`, 'warn');
+        if (data.confirmed > 0)
+          lvlTermAppend(`\n💡 Aliases confirmés → re-import recommandé.`, 'info');
+        if (data.pending_remaining > 0)
+          lvlTermAppend(`\n⏭ ${data.pending_remaining} terme(s) nécessitent le mode interactif.`, 'info');
+        lvlTermAppend(`\nDONE`, 'ok');
 
         if (data.confirmed > 0) {
           setTimeout(() => _refreshThesaurusCache(sb, proj).then(() => {
@@ -1735,9 +1732,7 @@ async function startThesaurusAssistant(forceRefresh = false) {
         }
       })
       .catch(err => {
-        if (assistBtn) { assistBtn.disabled = false; assistBtn.textContent = '🤖 Assistant'; }
-        resultDiv.style.background = 'var(--error-bg, #fff0f0)';
-        resultDiv.textContent = `❌ Erreur réseau : ${err.message} — fallback terminal`;
+        lvlTermAppend(`❌ Erreur réseau : ${err.message}`, 'error');
         openLevelTerminal('project', {
           sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
           kind: 'thesaurus-assistant-auto',
