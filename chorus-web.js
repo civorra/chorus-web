@@ -2332,11 +2332,46 @@ function startAudit(projId, withPatch = false) {
   const sb   = currentSandbox;
   const proj = (PROJECTS[sb.id] || []).find(p => p.id === projId);
   if (!proj) return;
-  // projId = slug complet, ex. "project-proj-1234" — le fichier est workspace/<entity>/<projId>.json
-  const relFile  = `workspace/${proj.entity}/${projId}.json`;
-  const patchFlag = withPatch ? ' --patch' : '';
-  const cmd = `chorus-audit-import ${sb.id} ${relFile}${patchFlag}`;
-  openLevelTerminal('sandbox', { sbId: sb.id }, cmd);
+  const relFile = `workspace/${proj.entity}/${projId}.json`;
+
+  // WEB-035 : patch direct via endpoint Express — pas de terminal ECA
+  if (withPatch) {
+    const btn = document.querySelector(
+      `button[onclick*="startAudit('${projId}', true)"],button[onclick*='startAudit("${projId}", true)']`
+    );
+    if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+
+    fetch(`${API}/api/sandboxes/${sb.id}/projects/${projId}/audit/patch-comblables`, {
+      method:  'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body:    JSON.stringify({ entityId: proj.entity }),
+    })
+      .then(r => r.json())
+      .then(data => {
+        if (btn) {
+          btn.disabled    = false;
+          btn.textContent = data.ok ? `✅ ${data.patched} patché(s)` : '❌ Erreur';
+        }
+        if (data.ok) {
+          setTimeout(() => selectProject(projId), 600);
+        } else {
+          console.error('[WEB-035] patch-comblables error:', data);
+          // Fallback terminal ECA si l'endpoint échoue
+          openLevelTerminal('sandbox', { sbId: sb.id },
+            `chorus-audit-import ${sb.id} ${relFile} --patch`);
+        }
+      })
+      .catch(err => {
+        console.error('[WEB-035] fetch error:', err);
+        if (btn) { btn.disabled = false; btn.textContent = '✅ Patch'; }
+        openLevelTerminal('sandbox', { sbId: sb.id },
+          `chorus-audit-import ${sb.id} ${relFile} --patch`);
+      });
+    return;
+  }
+
+  // Audit sans patch : terminal ECA classique
+  openLevelTerminal('sandbox', { sbId: sb.id }, `chorus-audit-import ${sb.id} ${relFile}`);
 }
 
 function projCard(p) {
