@@ -2407,14 +2407,14 @@ function startAudit(projId, withPatch = false) {
           if (btn) { btn.disabled = false; btn.textContent = '✅ Patch'; }
           console.warn('[WEB-035] patch-comblables fallback terminal:', data.error, data.message);
           openLevelTerminal('sandbox', { sbId: sb.id },
-            `chorus-audit-import ${sb.id} ${relFile} --patch`);
+            `chorus-audit-import ${sb.id} ${relFile} --patch --autonomous`);
         }
       })
       .catch(err => {
         console.error('[WEB-035] fetch error:', err);
         if (btn) { btn.disabled = false; btn.textContent = '✅ Patch'; }
         openLevelTerminal('sandbox', { sbId: sb.id },
-          `chorus-audit-import ${sb.id} ${relFile} --patch`);
+          `chorus-audit-import ${sb.id} ${relFile} --patch --autonomous`);
       });
     return;
   }
