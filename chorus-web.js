@@ -1684,7 +1684,21 @@ async function startThesaurusAssistant(forceRefresh = false) {
   console.log('[WEB-033] autonomous:', autonomous, '/ pending:', pending.length);
   if (autonomous) {
     console.log('[WEB-033] MODE AUTONOME → fetch mcp-assist');
-    lvlTermAppend(`⏳ Analyse LLM en cours (${pending.length} terme(s) Pending)…`, 'info');
+
+    // Affichage inline — bouton + div résultat (pas de terminal en mode autonome)
+    const assistBtn = document.querySelector('button[onclick="startThesaurusAssistant()"]');
+    const resultId  = 'thes-assist-result';
+    let resultDiv   = document.getElementById(resultId);
+    if (!resultDiv) {
+      resultDiv = document.createElement('div');
+      resultDiv.id = resultId;
+      resultDiv.style.cssText = 'font-size:12px;margin-top:6px;padding:6px 8px;border-radius:4px;';
+      assistBtn?.parentNode?.insertBefore(resultDiv, assistBtn.nextSibling);
+    }
+    if (assistBtn) { assistBtn.disabled = true; assistBtn.textContent = '⏳'; }
+    resultDiv.style.background = 'var(--surface-alt, #f5f5f5)';
+    resultDiv.textContent = `⏳ Analyse LLM en cours (${pending.length} terme(s) Pending)…`;
+
     fetch(`${API}/api/sandboxes/${sb.id}/thesaurus/mcp-assist`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1693,8 +1707,10 @@ async function startThesaurusAssistant(forceRefresh = false) {
       .then(r => { console.log('[WEB-033] fetch status:', r.status); return r.json(); })
       .then(data => {
         console.log('[WEB-033] mcp-assist response:', JSON.stringify(data).slice(0, 200));
+        if (assistBtn) { assistBtn.disabled = false; assistBtn.textContent = '🤖 Assistant'; }
         if (!data.ok) {
-          lvlTermAppend(`❌ Erreur : ${data.error} — ${data.message || ''}`, 'error');
+          resultDiv.style.background = 'var(--error-bg, #fff0f0)';
+          resultDiv.textContent = `❌ ${data.error} — ${data.message || ''} — fallback terminal`;
           // Fallback terminal ECA
           openLevelTerminal('project', {
             sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
@@ -1702,24 +1718,26 @@ async function startThesaurusAssistant(forceRefresh = false) {
           }, autoCmd);
           return;
         }
-        [`✅ Passe LLM terminée :`,
-         `   • ${data.confirmed} terme(s) confirmé(s)`,
-         `   • ${data.out_of_scope} terme(s) hors périmètre`,
-         `   • ${data.pending_remaining} terme(s) laissé(s) en Pending (ambiguïté)`,
-         ...(data.errors?.length ? [`   ⚠️ ${data.errors.length} erreur(s) : ${data.errors.map(e => e.term).join(', ')}`] : []),
-        ].forEach(l => lvlTermAppend(l, 'ok'));
+        // Affichage inline du résultat
+        const lines = [
+          `✅ Passe LLM terminée : ${data.confirmed} confirmé(s) · ${data.out_of_scope} hors périmètre · ${data.pending_remaining} en attente`,
+          ...(data.errors?.length ? [`⚠️ ${data.errors.length} erreur(s) : ${data.errors.map(e => e.term).join(', ')}`] : []),
+          ...(data.pending_remaining > 0 ? [`⏭ ${data.pending_remaining} terme(s) nécessitent le mode interactif`] : []),
+          ...(data.confirmed > 0 ? ['💡 Aliases confirmés → re-import recommandé'] : []),
+        ];
+        resultDiv.style.background = 'var(--success-bg, #f0fff4)';
+        resultDiv.innerHTML = lines.map(l => `<div>${escapeHtml(l)}</div>`).join('');
 
         if (data.confirmed > 0) {
-          lvlTermAppend(`\n💡 Aliases confirmés → re-import recommandé.`, 'info');
           setTimeout(() => _refreshThesaurusCache(sb, proj).then(() => {
             if (data.pending_remaining === 0) startThesaurusPostImport(sb.id, proj.entity, proj.id);
           }), 800);
         }
-        if (data.pending_remaining > 0)
-          lvlTermAppend(`\n⏭ ${data.pending_remaining} terme(s) nécessitent le mode interactif.`, 'info');
       })
       .catch(err => {
-        lvlTermAppend(`❌ Erreur réseau : ${err.message} — fallback terminal ECA`, 'error');
+        if (assistBtn) { assistBtn.disabled = false; assistBtn.textContent = '🤖 Assistant'; }
+        resultDiv.style.background = 'var(--error-bg, #fff0f0)';
+        resultDiv.textContent = `❌ Erreur réseau : ${err.message} — fallback terminal`;
         openLevelTerminal('project', {
           sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
           kind: 'thesaurus-assistant-auto',
