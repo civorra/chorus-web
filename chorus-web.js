@@ -2057,10 +2057,12 @@ function selectSandbox(id) {
   renderProjectsTab();
 
   // Reset corpus / pipeline
-  document.getElementById('corpus-select-hint').style.display = 'block';
-  document.getElementById('corpus-content').style.display = 'none';
-  document.getElementById('pipeline-select-hint').style.display = 'block';
-  document.getElementById('pipeline-content').style.display = 'none';
+  // Réinitialisation corpus/pipeline — guards null (IDs retirés du HTML lors
+  // de la migration vers les overlays modaux — WEB-001 Niveau 1.5)
+  const _csh = document.getElementById('corpus-select-hint');   if (_csh) _csh.style.display = 'block';
+  const _cc  = document.getElementById('corpus-content');        if (_cc)  _cc.style.display  = 'none';
+  const _psh = document.getElementById('pipeline-select-hint'); if (_psh) _psh.style.display = 'block';
+  const _pc  = document.getElementById('pipeline-content');      if (_pc)  _pc.style.display  = 'none';
 }
 
 // ─── ENTITY SELECTION (scopes the project view to a single entity) ────────
