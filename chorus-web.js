@@ -1676,57 +1676,23 @@ async function startThesaurusAssistant(forceRefresh = false) {
   // WEB-033 : mode autonome → passe LLM via endpoint Express, sans terminal ECA
   if (autonomous) {
 
-    // Ouvrir le terminal immédiatement pour visibilité — même en mode autonome
+    // Mode autonome : terminal ECA avec SKILL_CRITICAL_RULES thesaurus-assistant-auto
+    // (eca__ask_user interdit → passe autonome visible dans le terminal)
     openLevelTerminal('project', {
       sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
       kind: 'thesaurus-assistant-auto',
-    }, null);  // null = pas d'autoCmd envoyé à ECA, juste ouvrir le terminal
-    lvlTermAppend(`⏳ Passe LLM autonome en cours — ${pending.length} terme(s) Pending…`, 'info');
-    lvlTermAppend(`   Sandbox : ${sb.id} · Entity : ${proj.entity}`, 'info');
-
-    fetch(`${API}/api/sandboxes/${sb.id}/thesaurus/mcp-assist`, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ entityId: proj.entity, projId: proj.id }),
-    })
-      .then(r => r.json())
-      .then(data => {
-        if (!data.ok) {
-          lvlTermAppend(`❌ Erreur endpoint : ${data.error} — ${data.message || ''}`, 'error');
-          lvlTermAppend(`⟳ Fallback → terminal interactif autonome`, 'info');
-          // Réutiliser le terminal déjà ouvert avec l'autoCmd
-          openLevelTerminal('project', {
-            sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
-            kind: 'thesaurus-assistant-auto',
-          }, autoCmd);
-          return;
-        }
-        // Résultats dans le terminal
-        lvlTermAppend(``, 'ok');
-        lvlTermAppend(`✅ Passe LLM terminée :`, 'ok');
-        lvlTermAppend(`   • ${data.confirmed} terme(s) confirmé(s)`, 'ok');
-        lvlTermAppend(`   • ${data.out_of_scope} terme(s) hors périmètre`, 'ok');
-        lvlTermAppend(`   • ${data.pending_remaining} terme(s) laissé(s) en Pending`, data.pending_remaining > 0 ? 'warn' : 'ok');
-        if (data.errors?.length)
-          lvlTermAppend(`   ⚠️ ${data.errors.length} erreur(s) : ${data.errors.map(e => e.term).join(', ')}`, 'warn');
-        if (data.confirmed > 0)
-          lvlTermAppend(`\n💡 Aliases confirmés → re-import recommandé.`, 'info');
-        if (data.pending_remaining > 0)
-          lvlTermAppend(`\n⏭ ${data.pending_remaining} terme(s) nécessitent le mode interactif.`, 'info');
-        lvlTermAppend(`\nDONE`, 'ok');
-
-        if (data.confirmed > 0) {
-          setTimeout(() => _refreshThesaurusCache(sb, proj).then(() => {
-            if (data.pending_remaining === 0) startThesaurusPostImport(sb.id, proj.entity, proj.id);
-          }), 800);
-        }
+    }, autoCmd);
+    // Note : le fetch endpoint (/thesaurus/mcp-assist) reste disponible pour les
+    // contextes headless (API, scripts). En webapp, le terminal avec SKILL_CRITICAL_RULES
+    // est préférable : l'utilisateur voit la progression en temps réel.
+    if (false) { // conservé pour usage futur headless
+      fetch(`${API}/api/sandboxes/${sb.id}/thesaurus/mcp-assist`, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ entityId: proj.entity, projId: proj.id }),
       })
       .catch(err => {
         lvlTermAppend(`❌ Erreur réseau : ${err.message}`, 'error');
-        openLevelTerminal('project', {
-          sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
-          kind: 'thesaurus-assistant-auto',
-        }, autoCmd);
       });
     return;
   }
