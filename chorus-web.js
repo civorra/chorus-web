@@ -1676,24 +1676,13 @@ async function startThesaurusAssistant(forceRefresh = false) {
   // WEB-033 : mode autonome → passe LLM via endpoint Express, sans terminal ECA
   if (autonomous) {
 
-    // Mode autonome : terminal ECA avec SKILL_CRITICAL_RULES thesaurus-assistant-auto
-    // (eca__ask_user interdit → passe autonome visible dans le terminal)
+    // Mode autonome : terminal ECA avec kind=thesaurus-assistant-auto
+    // SKILL_CRITICAL_RULES interdit eca__ask_user → passe autonome, visible dans le terminal.
+    // Le fetch endpoint (/thesaurus/mcp-assist) est réservé aux usages headless (API/scripts).
     openLevelTerminal('project', {
       sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
       kind: 'thesaurus-assistant-auto',
     }, autoCmd);
-    // Note : le fetch endpoint (/thesaurus/mcp-assist) reste disponible pour les
-    // contextes headless (API, scripts). En webapp, le terminal avec SKILL_CRITICAL_RULES
-    // est préférable : l'utilisateur voit la progression en temps réel.
-    if (false) { // conservé pour usage futur headless
-      fetch(`${API}/api/sandboxes/${sb.id}/thesaurus/mcp-assist`, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ entityId: proj.entity, projId: proj.id }),
-      })
-      .catch(err => {
-        lvlTermAppend(`❌ Erreur réseau : ${err.message}`, 'error');
-      });
     return;
   }
 
