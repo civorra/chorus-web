@@ -1,7 +1,7 @@
 /**
  * mcp/index.js — Serveur MCP chorus-kb
  *
- * 7 tools exposés sur le port 3002 :
+ * 8 tools exposés sur le port 3002 :
  *   chorus_thesaurus_resolve  — Pending → Confirmed / Out-of-scope
  *   chorus_thesaurus_add      — alias direct en Confirmed
  *   chorus_audit_patch        — patch gap comblable dans project-import JSON
@@ -9,6 +9,7 @@
  *   chorus_slot_registry      — registre type_elements + slots KB (read-only, ENG-087)
  *   chorus_kb_agent_slots     — slot dict + frame catalogue d'un agent (ENG-088)
  *   chorus_kb_aliases         — lookup terme → type_element dans les aliases (ENG-088)
+ *   chorus_kb_all_agents      — batch tous agents en 1 appel (ENG-090)
  *
  * Transport : Streamable HTTP (MCP SDK v1.x), stateless — un McpServer par requête.
  * Logging   : chaque appel outil loggué via mcp/logger.js (stdout + fichier rotatif).
@@ -23,7 +24,8 @@ const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/ser
 const { registerThesaurusTools }        = require('./tools/thesaurus');
 const { registerAuditTools }            = require('./tools/audit');
 const { registerRegistryTools }         = require('./tools/registry');
-const { registerKbAgentTools }          = require('./tools/kb-agent');  // ENG-088
+const { registerKbAgentTools,
+        registerKbAllAgentsTool }        = require('./tools/kb-agent');  // ENG-088/090
 const { logToolCall, logEvent, runWithConsumer } = require('./logger');
 
 const PORT = parseInt(process.env.MCP_PORT || '3002', 10);
@@ -36,6 +38,7 @@ const ALL_TOOLS = [
   'chorus_slot_registry',
   'chorus_kb_agent_slots',   // ENG-088
   'chorus_kb_aliases',       // ENG-088
+  'chorus_kb_all_agents',    // ENG-090
 ];
 
 // ── Factory McpServer ─────────────────────────────────────────────────────
@@ -45,7 +48,8 @@ function createMcpServer() {
   registerThesaurusTools(srv);
   registerAuditTools(srv);
   registerRegistryTools(srv);
-  registerKbAgentTools(srv);  // ENG-088
+  registerKbAgentTools(srv);       // ENG-088
+  registerKbAllAgentsTool(srv);    // ENG-090
   return srv;
 }
 

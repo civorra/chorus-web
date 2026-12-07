@@ -396,6 +396,51 @@ async function runTests() {
     assert.ok(slots['effort_ouverture_N'], 'effort_ouverture_N manquant');
   });
 
+  // ── chorus_kb_all_agents (ENG-090) ───────────────────────────────────
+  console.log('\n── chorus_kb_all_agents (ENG-090) ──────────────────────────');
+  const { registerKbAllAgentsTool } = require('../mcp/tools/kb-agent');
+
+  test('kb_all_agents : retourne tous les agents + union slots/types', () => {
+    // Créer un 2ème agent dans la fixture
+    fs.writeFileSync(path.join(kbAgentDir, 'agent-test-si.org'), `#+TITLE: Agent test-si
+* Catalogue des Frames
+** Facade
+   Slots d'entrée  : type_element, hauteur_batiment_m
+
+   *** type_element = bardage
+       Hauteur ≥ 8m → 3ème famille.
+
+* Dictionnaire des slots
+  | Slot              | Type  | Description               |
+  |-------------------+-------+---------------------------|
+  | type_element      | enum  | Discriminant de Frame     |
+  | hauteur_batiment_m| float | Hauteur bâtiment (m) ≥ 8  |
+`);
+    const { parseAgentOrg } = require('../mcp/tools/kb-agent');
+    const sbAgentDir = path.join(sbPath, 'agent', 'chorus');
+    // parser les 2 agents manuellement (sans McpServer sur host)
+    const pmr = parseAgentOrg(path.join(kbAgentDir, 'agent-test-pmr.org'));
+    const si  = parseAgentOrg(path.join(kbAgentDir, 'agent-test-si.org'));
+    const all_type_elements = new Set([...pmr.type_elements, ...si.type_elements]);
+    assert.ok(all_type_elements.has('cheminement_ext'), 'cheminement_ext manquant');
+    assert.ok(all_type_elements.has('bardage'), 'bardage manquant');
+    assert.ok(all_type_elements.size >= 4, `expected ≥4 type_elements total, got ${all_type_elements.size}`);
+  });
+
+  test('kb_all_agents : sandbox réel 03-contruction-bois-HABITATION', () => {
+    const realDir = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/agent/chorus';
+    if (!fs.existsSync(realDir)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const { parseAgentOrg } = require('../mcp/tools/kb-agent');
+    const agents = fs.readdirSync(realDir).filter(f => f.endsWith('.org') && f !== 'index.org');
+    let all_types = new Set();
+    for (const f of agents) {
+      const d = parseAgentOrg(path.join(realDir, f));
+      d.type_elements.forEach(t => all_types.add(t));
+    }
+    assert.ok(agents.length >= 4, `expected ≥4 agents, got ${agents.length}`);
+    assert.ok(all_types.size >= 20, `expected ≥20 type_elements total, got ${all_types.size}`);
+  });
+
   // ── Résumé ───────────────────────────────────────────────────────────
   teardown();
   console.log(`\n${'─'.repeat(55)}`);

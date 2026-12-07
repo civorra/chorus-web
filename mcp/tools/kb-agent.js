@@ -266,4 +266,77 @@ function registerKbAgentTools(srv) {
   );
 }
 
-module.exports = { registerKbAgentTools, parseAgentOrg };
+// ── Tool : chorus_kb_all_agents ──────────────────────────────────────────
+
+function registerKbAllAgentsTool(srv) {
+  const { z } = require('zod');  // lazy — disponible dans mcp/node_modules
+
+  srv.tool(
+    'chorus_kb_all_agents',
+    'Retourne en 1 appel les données KB structurées de TOUS les agents d\'un sandbox (batch de chorus_kb_agent_slots). Utilisé par chorus-create-project et chorus-stress pour dériver les thresholds et frames sans charger N fichiers .org.',
+    {
+      sandbox: z.string().describe('Nom du sandbox'),
+    },
+    async ({ sandbox }) => {
+      const start = Date.now();
+      let ok = true; let errorCode = null;
+      try {
+        const agentDir = path.join(SANDBOXES_DIR(), sandbox, 'agent', 'chorus');
+        if (!fs.existsSync(agentDir)) {
+          return { content: [{ type: 'text', text: JSON.stringify({
+            agents: [], by_agent: {}, all_type_elements: [], all_slots: {},
+            reason: `agent/chorus/ absent dans sandbox "${sandbox}"`,
+          }) }] };
+        }
+
+        const orgFiles = fs.readdirSync(agentDir)
+          .filter(f => f.endsWith('.org') && f !== 'index.org')
+          .sort();
+
+        const by_agent = {};
+        const all_type_elements = new Set();
+        const all_slots = {};
+
+        for (const f of orgFiles) {
+          const slug = f.replace(/\.org$/, '');
+          try {
+            const data = parseAgentOrg(path.join(agentDir, f));
+            by_agent[slug] = {
+              slots:         data.slots,
+              frames:        data.frames,
+              type_elements: data.type_elements,
+              slot_count:    Object.keys(data.slots).length,
+              frame_count:   Object.keys(data.frames).length,
+            };
+            data.type_elements.forEach(t => all_type_elements.add(t));
+            Object.assign(all_slots, data.slots);
+          } catch (err) {
+            by_agent[slug] = { error: err.message, slots: {}, frames: {}, type_elements: [] };
+          }
+        }
+
+        const result = {
+          sandbox,
+          agents:            orgFiles.map(f => f.replace(/\.org$/, '')),
+          by_agent,
+          all_type_elements: [...all_type_elements].sort(),
+          all_slots,
+          agent_count:       orgFiles.length,
+          total_type_elements: all_type_elements.size,
+          total_slots:       Object.keys(all_slots).length,
+        };
+        return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+      } catch (err) {
+        ok = false; errorCode = 'ERROR';
+        return { content: [{ type: 'text', text: JSON.stringify({
+          error: 'ERROR', message: err.message,
+        }) }] };
+      } finally {
+        logToolCall({ tool: 'chorus_kb_all_agents', args: { sandbox },
+          ok, error_code: errorCode, duration_ms: Date.now() - start });
+      }
+    }
+  );
+}
+
+module.exports = { registerKbAgentTools, registerKbAllAgentsTool, parseAgentOrg };
