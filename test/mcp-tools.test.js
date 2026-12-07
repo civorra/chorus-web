@@ -598,6 +598,91 @@ sub helper_complexe {
     }
   });
 
+  // ── chorus_kb_pitfalls_index (ENG-096) ───────────────────────────────
+  console.log('\n── chorus_kb_pitfalls_index (ENG-096) ──────────────────────');
+  const { parsePitfallsIndex } = require('../mcp/tools/kb-agent');
+
+  // Fixture F1 — format numéroté (agent-acoustique style)
+  const pitfallOrgNum = `#+TITLE: Agent test-pitfalls
+* Catalogue de règles
+  | ID | Fichier | Description |
+  |----+---------+-------------|
+
+* Contraintes & Pitfalls
+
+  1. Art. 8 — toutes les limites s'entendent pour DnT,A.
+     R02 et R03 s'appliquent. Slot \`effort_ouverture_N\` non concerné.
+     → Pitfall : ne pas corriger automatiquement.
+
+  2. Art. 4 exceptions : encodé via \`local_exclus\`.
+     R04 inclut EXCEPTION defined $e->{local_exclus}.
+     Ne jamais déduire \`local_exclus\` automatiquement.
+
+  3. Art. 10 — agrandissement. Encodé via \`type_travaux\`.
+
+* CORPUS: references
+`;
+  const pitfallOrgNumFile = path.join(kbAgentDir, 'agent-test-pitfalls-num.org');
+  fs.writeFileSync(pitfallOrgNumFile, pitfallOrgNum);
+
+  // Fixture F2 — format bullets (agent-erp-neufs style)
+  const pitfallOrgBullet = `#+TITLE: Agent test-pitfalls-bullet
+* Constraints & Pitfalls
+  - Art. 2 : Le seuil de largeur 1,40 m est le minimum. R01 et R10 concernés.
+    Slot \`largeur_libre_m\` doit être déclaré.
+  - Art. 7.2 : L'obligation d'ascenseur si effectif ≥ 50. Seuil conservateur R19.
+    Slot \`effectif_local\` requis.
+
+* CORPUS: references
+`;
+  const pitfallOrgBulletFile = path.join(kbAgentDir, 'agent-test-pitfalls-bullet.org');
+  fs.writeFileSync(pitfallOrgBulletFile, pitfallOrgBullet);
+
+  test('kb_pitfalls_index F1 : format numéroté → 3 pitfalls, règles + slots extraits', () => {
+    const { pitfalls, pitfall_count, parse_coverage } = parsePitfallsIndex(pitfallOrgNumFile);
+    assert.strictEqual(pitfall_count, 3, `expected 3, got ${pitfall_count}`);
+    assert.ok(parse_coverage >= 0.9, `parse_coverage trop faible : ${parse_coverage}`);
+    // P1 : R02, R03 + slot effort_ouverture_N
+    const p1 = pitfalls[0];
+    assert.ok(p1.rules_concerned.includes('R02'), 'R02 manquant dans P1');
+    assert.ok(p1.rules_concerned.includes('R03'), 'R03 manquant dans P1');
+    assert.ok(p1.slots_concerned.includes('effort_ouverture_N'), 'slot manquant dans P1');
+    // P2 : R04 + slot local_exclus
+    const p2 = pitfalls[1];
+    assert.ok(p2.rules_concerned.includes('R04'), 'R04 manquant dans P2');
+    assert.ok(p2.slots_concerned.includes('local_exclus'), 'slot manquant dans P2');
+  });
+
+  test('kb_pitfalls_index F2 : format bullets → 2 pitfalls extraits', () => {
+    const { pitfalls, pitfall_count } = parsePitfallsIndex(pitfallOrgBulletFile);
+    assert.strictEqual(pitfall_count, 2, `expected 2, got ${pitfall_count}`);
+    assert.ok(pitfalls[0].rules_concerned.includes('R01'));
+    assert.ok(pitfalls[0].slots_concerned.includes('largeur_libre_m'));
+    assert.ok(pitfalls[1].slots_concerned.includes('effectif_local'));
+  });
+
+  test('kb_pitfalls_index : agent sans section → pitfalls:[], parse_coverage:1', () => {
+    // agent-test-pmr.org n'a pas de section Contraintes & Pitfalls
+    const { pitfalls, pitfall_count, parse_coverage } = parsePitfallsIndex(
+      path.join(kbAgentDir, 'agent-test-pmr.org')
+    );
+    assert.strictEqual(pitfall_count, 0);
+    assert.deepStrictEqual(pitfalls, []);
+    assert.strictEqual(parse_coverage, 1);
+  });
+
+  test('kb_pitfalls_index : sandbox réel 03-contruction agent-acoustique', () => {
+    const realOrg = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/agent/chorus/agent-acoustique.org';
+    if (!fs.existsSync(realOrg)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const { pitfalls, pitfall_count, parse_coverage } = parsePitfallsIndex(realOrg);
+    assert.ok(pitfall_count >= 3, `expected ≥3 pitfalls, got ${pitfall_count}`);
+    assert.ok(parse_coverage >= 0.7, `parse_coverage trop faible : ${parse_coverage}`);
+    // Vérifier que certains pitfalls ont des règles ou slots extraits
+    const withRules = pitfalls.filter(p => p.rules_concerned.length > 0);
+    const withSlots = pitfalls.filter(p => p.slots_concerned.length > 0);
+    assert.ok(withRules.length + withSlots.length > 0, 'aucun pitfall avec règle ou slot extrait');
+  });
+
   // ── Résumé ───────────────────────────────────────────────────────────
   teardown();
   console.log(`\n${'─'.repeat(55)}`);

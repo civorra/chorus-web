@@ -605,5 +605,145 @@ function registerKbHelpersTool(srv) {
   );
 }
 
+// ── Tool : chorus_kb_pitfalls_index ──────────────────────────────────────────
+
+/**
+ * Parse la section "* Contraintes & Pitfalls" (ou "* Constraints & Pitfalls")
+ * d'un fichier <slug>.org et retourne un index structurel des items.
+ *
+ * Formats reconnus (d'après les sandboxes réels) :
+ *   F1 — Liste numérotée : "  N. Art. X — titre ..."  (ex: agent-acoustique.org)
+ *   F2 — Liste à puces   : "  - Art. X : titre ..."   (ex: agent-erp-neufs.org)
+ *
+ * Pour chaque item, extrait :
+ *   - title        : première ligne de l'item (truncated à 120 chars)
+ *   - rules_concerned : références R\d+ trouvées dans le texte de l'item
+ *   - slots_concerned : noms de slots entre backticks `slot_name`
+ *
+ * ⛔ Contrainte architecturale (ENG-096) :
+ *   Cet index est ADDITIF — il annote les findings, ne décide jamais
+ *   si eca__read_file est nécessaire. La section narrative est toujours
+ *   chargée via eca__read_file pour toute analyse sémantique.
+ */
+function parsePitfallsIndex(orgPath) {
+  const content = fs.readFileSync(orgPath, 'utf8');
+  const lines   = content.split('\n');
+
+  // Trouver la section (FR ou EN, avec ou sans espace autour de &)
+  const sectionRe = /^\*\s+(?:Contraintes|Constraints)\s*[&]\s*Pitfalls\b/i;
+  const sectionIdx = lines.findIndex(l => sectionRe.test(l));
+  if (sectionIdx === -1) return { pitfalls: [], pitfall_count: 0, parse_coverage: 1, unparsed_items: 0 };
+
+  // Extraire jusqu'à la prochaine section level 1
+  let endIdx = lines.length;
+  for (let i = sectionIdx + 1; i < lines.length; i++) {
+    if (/^\*\s+\S/.test(lines[i])) { endIdx = i; break; }
+  }
+  const sectionLines = lines.slice(sectionIdx + 1, endIdx);
+
+  // Découper en items — numérotés "  N. " ou bullets "  - "
+  const itemStartRe = /^(\s{1,4})(?:(\d+)\.\s|-\s)/;
+  const items = [];
+  let currentLines = [];
+  let currentId = null;
+
+  for (const line of sectionLines) {
+    const m = itemStartRe.exec(line);
+    if (m) {
+      if (currentLines.length > 0) items.push({ id: currentId, lines: currentLines });
+      currentId = m[2] ? parseInt(m[2], 10) : null;
+      currentLines = [line.replace(/^\s+(?:\d+\.\s|-\s)/, '').trim()];
+    } else if (currentLines.length > 0 && line.trim()) {
+      currentLines.push(line.trim());
+    } else if (currentLines.length > 0 && !line.trim()) {
+      // Ligne vide = fin d'item
+      items.push({ id: currentId, lines: currentLines });
+      currentLines = [];
+      currentId = null;
+    }
+  }
+  if (currentLines.length > 0) items.push({ id: currentId, lines: currentLines });
+
+  // Parser chaque item
+  const pitfalls    = [];
+  let   unparsed    = 0;
+  let   seqId       = 1;
+
+  for (const item of items) {
+    if (!item.lines.length) { unparsed++; continue; }
+    const fullText = item.lines.join(' ');
+    const title    = item.lines[0].slice(0, 120);
+
+    // Règles : R01, R02-cheminement-erp-largeur, etc.
+    const rulesRaw = fullText.match(/\bR\d{2,3}(?:-[\w-]+)?\b/g) || [];
+    const rules_concerned = [...new Set(rulesRaw.map(r => r.replace(/-.*$/, '')))]; // normalise à R01
+
+    // Slots : `slot_name` entre backticks (majuscules tolérées), ou $e->{slot_name}
+    const slotsBt  = [...(fullText.matchAll(/`([a-z][a-zA-Z0-9_]{2,})`/g))].map(m => m[1]);
+    const slotsRef = [...(fullText.matchAll(/\$\w+->\{(\w+)\}/g))].map(m => m[1]);
+    const slots_concerned = [...new Set([...slotsBt, ...slotsRef])];
+
+    if (!title) { unparsed++; continue; }
+
+    pitfalls.push({
+      id:               `P${item.id ?? seqId}`,
+      title,
+      rules_concerned,
+      slots_concerned,
+    });
+    seqId++;
+  }
+
+  const total_items  = items.length;
+  const parse_coverage = total_items > 0
+    ? Math.round((pitfalls.length / total_items) * 100) / 100
+    : 1;
+
+  return {
+    pitfalls,
+    pitfall_count:   pitfalls.length,
+    parse_coverage,
+    unparsed_items:  unparsed,
+  };
+}
+
+function registerKbPitfallsIndexTool(srv) {
+  const { z } = require('zod');
+
+  srv.tool(
+    'chorus_kb_pitfalls_index',
+    'Retourne un index structurel des items de la section "Contraintes & Pitfalls" d\'un agent KB (titre + règles + slots concernés). INDEX ADDITIF uniquement — ne remplace jamais eca__read_file pour l\'analyse sémantique. Utilisé pour annoter les findings de chorus-audit-rules Phase 2.2 avec les pitfall IDs pertinents.',
+    {
+      sandbox: z.string().describe('Nom du sandbox'),
+      agent:   z.string().describe('Slug de l\'agent (ex: agent-acoustique)'),
+    },
+    async ({ sandbox, agent }) => {
+      const start = Date.now();
+      let ok = true; let errorCode = null;
+      try {
+        const orgPath = path.join(SANDBOXES_DIR(), sandbox, 'agent', 'chorus', `${agent}.org`);
+        if (!fs.existsSync(orgPath)) {
+          ok = false; errorCode = 'NOT_FOUND';
+          return { content: [{ type: 'text', text: JSON.stringify({
+            error: 'NOT_FOUND',
+            message: `Agent org non trouvé : ${agent}.org dans sandbox "${sandbox}"`,
+          }) }] };
+        }
+        const result = parsePitfallsIndex(orgPath);
+        return { content: [{ type: 'text', text: JSON.stringify({ agent, sandbox, ...result }) }] };
+      } catch (err) {
+        ok = false; errorCode = 'PARSE_ERROR';
+        return { content: [{ type: 'text', text: JSON.stringify({
+          error: 'PARSE_ERROR', message: err.message,
+        }) }] };
+      } finally {
+        logToolCall({ tool: 'chorus_kb_pitfalls_index', args: { sandbox, agent },
+          ok, error_code: errorCode, duration_ms: Date.now() - start });
+      }
+    }
+  );
+}
+
 module.exports = { registerKbAgentTools, registerKbAllAgentsTool, registerKbRuleCatalogTool,
-                   registerKbHelpersTool, parseAgentOrg, parseRuleCatalog, parseHelpersPm };
+                   registerKbHelpersTool, registerKbPitfallsIndexTool,
+                   parseAgentOrg, parseRuleCatalog, parseHelpersPm, parsePitfallsIndex };
