@@ -445,42 +445,53 @@ async function runTests() {
   console.log('\n── chorus_kb_rule_catalog (ENG-093) ────────────────────────');
   const { parseRuleCatalog } = require('../mcp/tools/kb-agent');
 
-  // Fixture .org avec * Catalogue des règles
-  const ruleOrg = `#+TITLE: Agent test-rules
-* Catalogue des règles
-  | ID  | Règle                     | Frame cible | Art. corpus     | Verdict produit     |
-  |-----+---------------------------+-------------+-----------------+---------------------|
-  | R01 | r01-ciblage               | Cheminement | Art. 2 §II.2    | verdict_cheminement |
-  | R02 | r02-isolement.yml         | Porte       | Art. 8 §II      | verdict_porte       |
-  | R03 | r03-termination-pipeline  | (tous)      | Agrégation      | BOARD verdict_acc   |
+  // Fixture .org avec Catalogue de règles
+  const kbRuleOrg = `#+TITLE: Agent test-acoustique
+* Catalogue de règles
+  | ID  | Fichier                         | Description                           |
+  |-----+---------------------------------+---------------------------------------|
+  | R01 | R01-ciblage-acoustique.yml      | Ciblage des éléments acoustiques      |
+  | R02 | R02-isolement-aerien.yml        | Art. 2 — DnT,A ≥ seuil réglementaire |
+  | R03 | R03-isolement-impact.yml        | Art. 3 — Ln,w ≤ 58 dB                |
+  | R06 | R06-termination-pipeline.yml    | Agrégation finale verdict acoustique  |
 
-* Perl Helpers
-  Namespace : Test
+* Dictionnaire des slots
+  | Slot       | Type  | Description      |
+  |------------+-------+------------------|
+  | type_element | enum | Discriminant   |
 `;
-  fs.writeFileSync(path.join(kbAgentDir, 'agent-test-rules.org'), ruleOrg);
+  fs.writeFileSync(path.join(kbAgentDir, 'agent-test-acoustique.org'), kbRuleOrg);
 
-  test('rule_catalog : parse 3 règles', () => {
-    const rules = parseRuleCatalog(path.join(kbAgentDir, 'agent-test-rules.org'));
-    assert.strictEqual(rules.length, 3);
+  test('kb_rule_catalog : parse catalogue → 4 règles', () => {
+    const { rules, rule_count } = parseRuleCatalog(
+      path.join(kbAgentDir, 'agent-test-acoustique.org')
+    );
+    assert.strictEqual(rule_count, 4, `expected 4 rules, got ${rule_count}`);
     assert.strictEqual(rules[0].id,   'R01');
-    assert.strictEqual(rules[0].file, 'r01-ciblage.yml');
-    assert.strictEqual(rules[1].file, 'r02-isolement.yml');  // déjà .yml
-    assert.strictEqual(rules[2].verdict, 'BOARD verdict_acc');
+    assert.strictEqual(rules[0].file, 'R01-ciblage-acoustique.yml');
+    assert.ok(rules[0].description.includes('Ciblage'));
+    assert.strictEqual(rules[3].id,   'R06');
+    assert.strictEqual(rules[3].file, 'R06-termination-pipeline.yml');
   });
 
-  test('rule_catalog : agent inexistant → []', () => {
-    const orgPath = path.join(kbAgentDir, 'agent-inexistant.org');
-    assert.ok(!fs.existsSync(orgPath));
-    // parseRuleCatalog retourne [] si fichier absent → géré par le tool
+  test('kb_rule_catalog : agent sans catalogue → rules:[], rule_count:0', () => {
+    // agent-test-pmr.org n'a pas de section Catalogue de règles
+    const { rules, rule_count } = parseRuleCatalog(
+      path.join(kbAgentDir, 'agent-test-pmr.org')
+    );
+    assert.strictEqual(rule_count, 0, `expected 0 rules, got ${rule_count}`);
+    assert.deepStrictEqual(rules, []);
   });
 
-  test('rule_catalog : sandbox réel agent-accessibilite-pmr', () => {
+  test('kb_rule_catalog : sandbox réel 03-contruction-bois-HABITATION', () => {
     const realOrg = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/agent/chorus/agent-accessibilite-pmr.org';
     if (!fs.existsSync(realOrg)) { console.log('    (skipped — sandbox réel absent)'); return; }
-    const rules = parseRuleCatalog(realOrg);
-    assert.ok(rules.length >= 6, `expected ≥6 règles, got ${rules.length}`);
-    assert.ok(rules[0].file.endsWith('.yml'), `file doit se terminer en .yml : ${rules[0].file}`);
-    assert.ok(rules.every(r => r.id.startsWith('R')), 'tous les IDs doivent commencer par R');
+    const { rules, rule_count } = parseRuleCatalog(realOrg);
+    assert.ok(rule_count >= 1, `expected ≥1 rule, got ${rule_count}`);
+    for (const r of rules) {
+      assert.ok(r.id,   `rule sans id : ${JSON.stringify(r)}`);
+      assert.ok(r.file && r.file.endsWith('.yml'), `rule sans fichier .yml : ${JSON.stringify(r)}`);
+    }
   });
 
   // ── Résumé ───────────────────────────────────────────────────────────

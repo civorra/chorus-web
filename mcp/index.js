@@ -10,7 +10,7 @@
  *   chorus_kb_agent_slots     — slot dict + frame catalogue d'un agent (ENG-088)
  *   chorus_kb_aliases         — lookup terme → type_element dans les aliases (ENG-088)
  *   chorus_kb_all_agents      — batch tous agents en 1 appel (ENG-090)
- *   chorus_kb_rule_catalog    — catalogue règles d'un agent (ENG-093)
+ *   chorus_kb_rule_catalog    — Catalogue de règles d'un agent (ENG-093)
  *
  * Transport : Streamable HTTP (MCP SDK v1.x), stateless — un McpServer par requête.
  * Logging   : chaque appel outil loggué via mcp/logger.js (stdout + fichier rotatif).
@@ -27,7 +27,7 @@ const { registerAuditTools }            = require('./tools/audit');
 const { registerRegistryTools }         = require('./tools/registry');
 const { registerKbAgentTools,
         registerKbAllAgentsTool,
-        registerKbRuleCatalogTool }      = require('./tools/kb-agent');  // ENG-088/090/093
+        registerKbRuleCatalogTool }       = require('./tools/kb-agent');  // ENG-088/090/093
 const { logToolCall, logEvent, runWithConsumer } = require('./logger');
 
 const PORT = parseInt(process.env.MCP_PORT || '3002', 10);
@@ -53,7 +53,7 @@ function createMcpServer() {
   registerRegistryTools(srv);
   registerKbAgentTools(srv);       // ENG-088
   registerKbAllAgentsTool(srv);    // ENG-090
-  registerKbRuleCatalogTool(srv); // ENG-093
+  registerKbRuleCatalogTool(srv);  // ENG-093
   return srv;
 }
 
