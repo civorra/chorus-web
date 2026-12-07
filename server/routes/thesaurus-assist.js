@@ -50,41 +50,17 @@ router.post('/sandboxes/:sbId/thesaurus/mcp-assist', async (req, res) => {
   try { thesContent = fs.readFileSync(thesFile, 'utf8'); }
   catch { /* Niveau 3 absent — peut arriver sur un projet tout neuf */ }
 
-  // Extraire Pending du Niveau 3 (thesaurus.org § * Pending)
-  const pendingRowsN3 = (() => {
-    if (!thesContent) return [];
-    const lines  = thesContent.split('\n');
-    const start  = lines.findIndex(l => /^\*\s+Pending$/i.test(l.trim()));
-    if (start === -1) return [];
-    const end = (() => {
-      for (let i = start + 1; i < lines.length; i++) {
-        if (/^\*+\s+\S/.test(lines[i])) return i;
-      }
-      return lines.length;
-    })();
-    return lines.slice(start + 1, end)
-      .filter(l => l.trim().startsWith('|') && !/^\|[-+]+\|?$/.test(l.trim()))
-      .map(l => l.trim().split('|').slice(1, -1).map(c => c.trim()))
-      .filter(c => c[0] && c[0] !== 'Project term');
-  })();
-
-  // Extraire Pending du Niveau 2 (.thesaurus.json § pending[])
-  // Les 9 Pending projet-spécifiques vivent ici (WEB-027)
-  let pendingRowsN2 = [];
+  // Lire les Pending depuis le Niveau 2 UNIQUEMENT (.thesaurus.json § pending[])
+  // Invariant WEB-027 : thesaurus.org (Niveau 3 entity) ne contient JAMAIS de Pending
+  // — uniquement des aliases confirmés. Tout Pending dans thesaurus.org est un bug hérité.
+  let pendingRows = [];
   if (thes2File && fs.existsSync(thes2File)) {
     try {
       const thes2 = JSON.parse(fs.readFileSync(thes2File, 'utf8'));
-      pendingRowsN2 = (thes2.pending || []).map(p => [
+      pendingRows = (thes2.pending || []).map(p => [
         p.term || '', p.proposed || '—', '', p.sourceImport || '—',
       ]);
     } catch { /* JSON invalide — ignorer */ }
-  }
-
-  // Merge : N2 en priorité, N3 en complément (déduplique par terme)
-  const seen = new Set();
-  const pendingRows = [];
-  for (const row of [...pendingRowsN2, ...pendingRowsN3]) {
-    if (!seen.has(row[0])) { seen.add(row[0]); pendingRows.push(row); }
   }
 
   if (!pendingRows.length) {
