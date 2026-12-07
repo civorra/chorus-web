@@ -1680,7 +1680,7 @@ async function startThesaurusAssistant(forceRefresh = false) {
     lvlTermAppend(`⏳ Analyse LLM en cours (${pending.length} terme(s) Pending)…`, 'info');
     fetch(`${API}/api/sandboxes/${sb.id}/thesaurus/mcp-assist`, {
       method:  'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ entityId: proj.entity, projId: proj.id }),
     })
       .then(r => r.json())
@@ -2389,7 +2389,7 @@ function startAudit(projId, withPatch = false) {
 
     fetch(`${API}/api/sandboxes/${sb.id}/projects/${projId}/audit/patch-comblables`, {
       method:  'PATCH',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ entityId: proj.entity }),
     })
       .then(r => r.json())
