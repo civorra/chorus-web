@@ -12,6 +12,7 @@
 const fs   = require('fs');
 const path = require('path');
 const { sandboxPath, checkWipLock, checkWhitelist, atomicWrite, errorResponse } = require('../guards');
+const { logToolCall } = require('../logger');
 
 // ── Localisation du fichier projet dans workspace/ ────────────────────────
 
@@ -36,6 +37,7 @@ function _findProjectFile(sbPath, filename) {
 // ── chorus_audit_patch ────────────────────────────────────────────────────
 
 async function patchAudit({ sandbox, project_file, gap_id, value }) {
+  const _t = Date.now();
   try {
     checkWipLock(sandbox);
 
@@ -128,6 +130,9 @@ async function patchAudit({ sandbox, project_file, gap_id, value }) {
     // Écriture atomique
     atomicWrite(found.fullPath, JSON.stringify(data, null, 2));
 
+    logToolCall({ tool: 'chorus_audit_patch',
+      args: { sandbox, project_file, gap_id },
+      ok: true, duration_ms: Date.now() - _t });
     return {
       content: [{
         type: 'text',
@@ -141,6 +146,9 @@ async function patchAudit({ sandbox, project_file, gap_id, value }) {
     };
 
   } catch (err) {
+    logToolCall({ tool: 'chorus_audit_patch',
+      args: { sandbox, project_file, gap_id },
+      ok: false, error_code: err.code || 'INTERNAL_ERROR', duration_ms: Date.now() - _t });
     return errorResponse(err);
   }
 }

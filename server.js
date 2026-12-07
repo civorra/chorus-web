@@ -68,11 +68,8 @@ app.use((req, res, next) => {
 app.use('/api/eca',     ecaRouter);
 app.use('/api',         scanRouter);
 app.use('/api',         thesaurusRouter);
-<<<<<<< HEAD
-app.use('/api',         auditPatchRouter); // WEB-035
-=======
+app.use('/api',         auditPatchRouter);  // WEB-035
 app.use('/api',         thesAssistRouter);  // WEB-033
->>>>>>> feat/WEB-033-thesaurus-mcp-assist
 app.use('/api',         projectsRouter);
 app.use('/api',         terminalRouter);
 app.use('/api',         reportsRouter);

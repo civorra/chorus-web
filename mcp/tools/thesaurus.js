@@ -17,6 +17,7 @@
 const fs   = require('fs');
 const path = require('path');
 const { sandboxPath, checkWipLock, checkWhitelist, atomicWrite, errorResponse } = require('../guards');
+const { logToolCall } = require('../logger');
 
 // ── Helpers org-mode minimaux ─────────────────────────────────────────────
 
@@ -64,6 +65,7 @@ function _thesaurusPath(sbPath, entity) {
 // ── chorus_thesaurus_resolve ──────────────────────────────────────────────
 
 async function resolveThesaurus({ sandbox, entity, term, decision, alias, source_import }) {
+  const _t = Date.now();
   try {
     checkWipLock(sandbox);
     const relPath = `workspace/${entity}/thesaurus.org`;
@@ -172,6 +174,9 @@ async function resolveThesaurus({ sandbox, entity, term, decision, alias, source
     // 5) Écriture atomique
     atomicWrite(orgPath, lines.join('\n'));
 
+    logToolCall({ tool: 'chorus_thesaurus_resolve',
+      args: { sandbox, entity, term, decision },
+      ok: true, duration_ms: Date.now() - _t });
     return {
       content: [{
         type: 'text',
@@ -180,6 +185,9 @@ async function resolveThesaurus({ sandbox, entity, term, decision, alias, source
     };
 
   } catch (err) {
+    logToolCall({ tool: 'chorus_thesaurus_resolve',
+      args: { sandbox, entity, term, decision },
+      ok: false, error_code: err.code || 'INTERNAL_ERROR', duration_ms: Date.now() - _t });
     return errorResponse(err);
   }
 }
@@ -187,6 +195,7 @@ async function resolveThesaurus({ sandbox, entity, term, decision, alias, source
 // ── chorus_thesaurus_add ──────────────────────────────────────────────────
 
 async function addThesaurus({ sandbox, entity, term, alias }) {
+  const _t = Date.now();
   try {
     checkWipLock(sandbox);
     const relPath = `workspace/${entity}/thesaurus.org`;
@@ -237,6 +246,9 @@ async function addThesaurus({ sandbox, entity, term, alias }) {
 
     atomicWrite(orgPath, lines.join('\n'));
 
+    logToolCall({ tool: 'chorus_thesaurus_add',
+      args: { sandbox, entity, term, alias },
+      ok: true, duration_ms: Date.now() - _t });
     return {
       content: [{
         type: 'text',
@@ -245,6 +257,82 @@ async function addThesaurus({ sandbox, entity, term, alias }) {
     };
 
   } catch (err) {
+    logToolCall({ tool: 'chorus_thesaurus_add',
+      args: { sandbox, entity, term },
+      ok: false, error_code: err.code || 'INTERNAL_ERROR', duration_ms: Date.now() - _t });
+    return errorResponse(err);
+  }
+}
+
+// ── chorus_thesaurus_lookup ───────────────────────────────────────────────
+//
+// Lookup ponctuel d'un project term dans workspace/<entity>/thesaurus.org.
+// Cherche dans Aliases (confirmed) puis Pending.
+// Read-only — pas de WIP guard requis.
+
+async function lookupThesaurus({ sandbox, entity, term }) {
+  const _t = Date.now();
+  try {
+    const sbPath  = sandboxPath(sandbox);
+    const orgPath = _thesaurusPath(sbPath, entity);
+
+    if (!fs.existsSync(orgPath)) {
+      logToolCall({ tool: 'chorus_thesaurus_lookup',
+        args: { sandbox, entity, term },
+        ok: true, duration_ms: Date.now() - _t });
+      return { content: [{ type: 'text',
+        text: JSON.stringify({ found: false, reason: 'thesaurus_not_found' }) }] };
+    }
+
+    const content = fs.readFileSync(orgPath, 'utf8');
+    const lines   = content.split('\n');
+
+    // 1) Aliases — type_element (Confirmed)
+    const teBounds = _findSection(lines, /^\*\s+Aliases\s*(—|-)\s*type_element/i);
+    if (teBounds) {
+      for (let i = teBounds.start; i < teBounds.end; i++) {
+        const t = lines[i].trim();
+        if (!t.startsWith('|') || /^\|[-+]+\|?$/.test(t)) continue;
+        const cells = t.split('|').slice(1, -1).map(c => c.trim());
+        if (cells[0] === term) {
+          const result = { found: true, section: 'confirmed',
+            alias: cells[1] || null, confidence: cells[2] || null,
+            source_import: cells[3] || null };
+          logToolCall({ tool: 'chorus_thesaurus_lookup',
+            args: { sandbox, entity, term },
+            ok: true, duration_ms: Date.now() - _t });
+          return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+        }
+      }
+    }
+
+    // 2) Pending
+    const pendingBounds = _findSection(lines, /^\*\s+Pending$/i);
+    if (pendingBounds) {
+      for (let i = pendingBounds.start; i < pendingBounds.end; i++) {
+        const t = lines[i].trim();
+        if (!t.startsWith('|') || /^\|[-+]+\|?$/.test(t)) continue;
+        const cells = t.split('|').slice(1, -1).map(c => c.trim());
+        if (cells[0] === term) {
+          const result = { found: true, section: 'pending',
+            proposed: cells[1] || null, source_import: cells[3] || null };
+          logToolCall({ tool: 'chorus_thesaurus_lookup',
+            args: { sandbox, entity, term },
+            ok: true, duration_ms: Date.now() - _t });
+          return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+        }
+      }
+    }
+
+    logToolCall({ tool: 'chorus_thesaurus_lookup',
+      args: { sandbox, entity, term },
+      ok: true, duration_ms: Date.now() - _t });
+    return { content: [{ type: 'text', text: JSON.stringify({ found: false }) }] };
+
+  } catch (err) {
+    logToolCall({ tool: 'chorus_thesaurus_lookup',
+      args: { sandbox, entity, term },
+      ok: false, error_code: err.code || 'INTERNAL_ERROR', duration_ms: Date.now() - _t });
     return errorResponse(err);
   }
 }
@@ -285,7 +373,18 @@ function registerThesaurusTools(server) {
     },
     async (args) => addThesaurus(args)
   );
+
+  server.tool(
+    'chorus_thesaurus_lookup',
+    'Look up a project term in the entity thesaurus. Returns the first match (Confirmed > Pending). Read-only.',
+    {
+      sandbox: z.string().describe('Sandbox name'),
+      entity:  z.string().describe('Entity name (thesaurus shard)'),
+      term:    z.string().describe('Project term to look up'),
+    },
+    async (args) => lookupThesaurus(args)
+  );
 }
 
 // Export des fonctions cœur (sans zod) pour les tests unitaires hôte
-module.exports = { registerThesaurusTools, resolveThesaurus, addThesaurus };
+module.exports = { registerThesaurusTools, resolveThesaurus, addThesaurus, lookupThesaurus };

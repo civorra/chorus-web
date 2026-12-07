@@ -230,6 +230,74 @@ async function runTests() {
     assert.strictEqual(p.error, 'NOT_FOUND');
   });
 
+  // ── mcp/tools/thesaurus.js — lookup ─────────────────────────────────
+  console.log('\n── chorus_thesaurus_lookup ─────────────────────────────────');
+  const { lookupThesaurus } = require('../mcp/tools/thesaurus');
+
+  await testAsync('lookup : terme Confirmed → {found:true, section:confirmed}', async () => {
+    // Surface habitable a été confirmée plus haut
+    const r = await lookupThesaurus({ sandbox: SB_ID, entity: ENTITY, term: 'Surface habitable' });
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(p.found, JSON.stringify(p));
+    assert.strictEqual(p.section, 'confirmed');
+    assert.ok(p.alias);
+  });
+
+  await testAsync('lookup : terme Pending → {found:true, section:pending}', async () => {
+    fs.writeFileSync(thesFile, thesaurusFixture); // reset
+    const r = await lookupThesaurus({ sandbox: SB_ID, entity: ENTITY, term: 'Surface habitable' });
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(p.found);
+    assert.strictEqual(p.section, 'pending');
+  });
+
+  await testAsync('lookup : terme absent → {found:false}', async () => {
+    const r = await lookupThesaurus({ sandbox: SB_ID, entity: ENTITY, term: 'TermeInexistant' });
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(!p.found);
+  });
+
+  await testAsync('lookup : thésaurus absent → {found:false, reason}', async () => {
+    const r = await lookupThesaurus({ sandbox: SB_ID, entity: 'entity-inexistante', term: 'X' });
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(!p.found);
+    assert.ok(p.reason);
+  });
+
+  // ── mcp/tools/registry.js ────────────────────────────────────────────
+  console.log('\n── chorus_slot_registry ────────────────────────────────────');
+  const { slotRegistry } = require('../mcp/tools/registry');
+
+  const agentDir  = path.join(sbPath, 'agent', 'chorus');
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(path.join(agentDir, 'agent-test.org'), `#+TITLE: Agent test
+* Frame catalogue
+
+** batiment
+   Slots d'entrée   : [surface_m2, nb_etages]
+   Slots calculés   : [conforme_surface]
+
+** escalier
+   Slots d'entrée   : [largeur_cm, nb_marches]
+   Slots calculés   : [conforme_escalier]
+`);
+
+  await testAsync('slot_registry : retourne agents + type_elements + slots', async () => {
+    const r = await slotRegistry({ sandbox: SB_ID });
+    const p = JSON.parse(r.content[0].text);
+    assert.ok(p.agents.includes('agent-test'), JSON.stringify(p.agents));
+    assert.ok(p.type_elements.includes('batiment'));
+    assert.ok(p.type_elements.includes('escalier'));
+    assert.ok(p.slots_by_agent['agent-test'].slots.includes('surface_m2'));
+  });
+
+  await testAsync('slot_registry : sandbox sans agent/chorus/ → agents:[]', async () => {
+    const r = await slotRegistry({ sandbox: 'sandbox-inexistant' });
+    const p = JSON.parse(r.content[0].text);
+    assert.deepStrictEqual(p.agents, []);
+    assert.ok(p.reason);
+  });
+
   // ── Résumé ───────────────────────────────────────────────────────────
   teardown();
   console.log(`\n${'─'.repeat(55)}`);
