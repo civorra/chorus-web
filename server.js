@@ -39,12 +39,14 @@ const chorus  = require('./chorus');
 const auth    = require('./auth');
 
 // ── Routers ───────────────────────────────────────────────────
-const ecaRouter       = require('./server/routes/eca');
-const scanRouter      = require('./server/routes/scan');
-const thesaurusRouter = require('./server/routes/thesaurus');
-const projectsRouter  = require('./server/routes/projects');
-const terminalRouter  = require('./server/routes/terminal');
-const reportsRouter   = require('./server/routes/reports');
+const ecaRouter        = require('./server/routes/eca');
+const scanRouter       = require('./server/routes/scan');
+const thesaurusRouter  = require('./server/routes/thesaurus');
+const projectsRouter   = require('./server/routes/projects');
+const terminalRouter   = require('./server/routes/terminal');
+const reportsRouter    = require('./server/routes/reports');
+const auditPatchRouter = require('./server/routes/audit-patch');       // WEB-035
+const thesAssistRouter = require('./server/routes/thesaurus-assist');  // WEB-033
 
 const app  = express();
 const PORT = parseInt(process.env.PORT || '3000');
@@ -57,7 +59,7 @@ app.use(express.json({ limit: '2mb' }));
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', process.env.CORS_ORIGIN || '*');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -66,6 +68,8 @@ app.use((req, res, next) => {
 app.use('/api/eca',     ecaRouter);
 app.use('/api',         scanRouter);
 app.use('/api',         thesaurusRouter);
+app.use('/api',         auditPatchRouter);  // WEB-035
+app.use('/api',         thesAssistRouter);  // WEB-033
 app.use('/api',         projectsRouter);
 app.use('/api',         terminalRouter);
 app.use('/api',         reportsRouter);

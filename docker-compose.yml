@@ -87,7 +87,7 @@ services:
       # Décommenter uniquement si ce raccourci est souhaité pour un poste
       # de dev donné ; sinon laisser commenté par défaut (déploiement
       # portable, zéro dépendance à l'environnement hôte).
-#      - ${OAUTH_CREDENTIALS}:/root/.cache/eca/db.transit.json:ro
+      - ${OAUTH_CREDENTIALS}:/root/.cache/eca/db.transit.json:ro
       # eca-config.json monté en volume : override du COPY Dockerfile.eca,
       # évite un rebuild pour changer de provider (Anthropic ↔ Copilot).
       - ./eca-config.json:/etc/eca/config.json:ro
@@ -167,6 +167,25 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       - eca-server
+    restart: unless-stopped
+
+  chorus-mcp:
+    build:
+      # Context = web/ (répertoire courant de docker-compose.yml)
+      # Dockerfile copie mcp/package.json et installe les deps dans /app.
+      # Le code source arrive via le volume ${CHORUS_HOME}:/chorus.
+      context: .
+      dockerfile: mcp/Dockerfile
+    environment:
+      - SANDBOXES=${SANDBOXES:-/chorus/engine/sandboxes}
+      - MCP_PORT=3002
+      - NODE_PATH=/app/node_modules
+    volumes:
+      # Accès lecture/écriture aux sandboxes (thésaurus, project-import JSON)
+      - ${CHORUS_HOME}:/chorus
+    ports:
+      - "3002:3002"
+    # Pas de depends_on : chorus-mcp est autonome (deps dans /app/node_modules)
     restart: unless-stopped
 
 volumes:

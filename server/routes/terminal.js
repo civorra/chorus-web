@@ -437,6 +437,21 @@ router.post('/sandboxes/:sbId/terminal', (req, res) => {
         '⛔ _import.source (ou _import.source_file) DOIT être renseigné même en mode Merge — mettre le premier fichier source de la liste. Si absent, le scanner ne peut pas calculer sourceBasename → thésaurus invisible.',
         '⛔ RE-IMPORT MÊME projId (--out pointe vers un fichier JSON déjà existant, ex: bouton ↺/🔄 Re-importer de la webapp) : le fichier Niveau 2 associé (<projId>.thesaurus.json, même stem que --out) DOIT être lu en priorité ET réutilisé — jamais recréé vide en ignorant son contenu existant. Si ce fichier Niveau 2 n\'existe PAS (supprimé/jamais créé) et que ce re-import produit au moins un ⚠️ _a_confirmer, le CRÉER est OBLIGATOIRE (section "pending") — ne jamais se contenter d\'écrire _import.a_confirmer dans le JSON projet sans le fichier .thesaurus.json correspondant (incident confirmé : sandbox 08-ANSSI-PG-083-CENTRIC, entity Apache, 2026-11-20 — fichier Niveau 2 absent après re-import malgré 2 entrées _a_confirmer nouvelles).',
       ],
+      'chorus-audit-import': [
+        '✅ AUTONOMOUS MODE — ⛔ eca__ask_user INTERDIT dans le chemin --patch. Appliquer toutes les corrections ✅ Comblable silencieusement sans demander confirmation (Phase 4.2).',
+        '✅ gaps_comblables_detail OBLIGATOIRE dans le bloc _audit (Phase 3.5) — un objet {element, slot, valeur, justification} par entrée ✅ Comblable. Ne jamais omettre ce champ, même si gaps_comblables=0 (tableau vide).',
+        '⛔ _audit à la RACINE du JSON — jamais dans _import. patch_applied doit être un booléen (true/false).',
+        '⛔ Phase 3.5 NON-OPTIONNELLE — écrire le bloc _audit dans le JSON à la fin de CHAQUE invocation, avec ou sans --patch, même si tous les compteurs sont à 0.',
+      ],
+      'thesaurus-assistant-auto': [
+        '⛔ AUTONOMOUS MODE — ⛔ eca__ask_user INTERDIT. Traiter tous les termes Pending en une seule passe batch sans interaction.',
+        '✅ MCP OBLIGATOIRE — avant de lire un fichier agent/*.org, appeler chorus_slot_registry(sandbox) pour obtenir la liste complète des type_elements KB valides. 1 seul appel MCP remplace la lecture de N fichiers .org.',
+        '✅ chorus_thesaurus_lookup(sandbox, entity, term) pour vérifier si un terme est déjà dans le thésaurus avant de décider.',
+        '⛔ Ne jamais lire thesaurus.org via eca__read_file — utiliser chorus_thesaurus_lookup pour les lookups ponctuels.',
+        '✅ Si recommandation CLAIRE (type_element dans chorus_slot_registry) → décider directement. Si ambiguïté → laisser en Pending.',
+        '⛔ PROMOTION ENTITY INTERDITE — ne jamais écrire dans thesaurus.org § * Aliases. Les confirmations vont dans <projId>.thesaurus.json § aliases uniquement.',
+        '⛔ Ne jamais appeler chorus-import-project dans cette session.',
+      ],
     };
 
     const skillDirective = detectedSkill

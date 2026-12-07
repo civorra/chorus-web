@@ -1596,9 +1596,7 @@ async function startThesaurusAssistant(forceRefresh = false) {
   const cacheKey = `${sb.id}/${proj.entity}/${proj.id}`;
   const cached = _pvThesaurusCache[cacheKey];
   const pending = cached?.pending || [];
-
   if (!pending.length) {
-    // Tous les termes traités — aucune action requise
     lvlTermAppend('✅ Tous les termes du thésaurus ont été traités.', 'ok');
     return;
   }
@@ -1634,26 +1632,25 @@ async function startThesaurusAssistant(forceRefresh = false) {
 
   const protocolAutonome = [
     `Protocole — MODE AUTONOME (aucune interaction, une seule passe) :`,
-    `1. Lis d'abord le thésaurus via eca__read_file("${thesPath}") pour connaître son état exact.`,
-    `2. Pour CHAQUE terme, analyse le contexte KB si nécessaire (agent org) :`,
-    `   - Si une recommandation CLAIRE et JUSTIFIÉE se dégage (match OID/RFC explicite,`,
-    `     correspondance KB non ambiguë, etc.) → applique-la DIRECTEMENT et SILENCIEUSEMENT :`,
-    `     ✅ Confirmer → déplacer vers * Aliases (slot values ou type_element selon le type)`,
-    `     ⬜ Hors périmètre → déplacer vers * Out-of-scope avec une explication courte`,
-    `   - Si AUCUNE recommandation claire ne se dégage (ambiguïté réelle, terme inconnu de la`,
-    `     KB, information insuffisante) → NE PAS décider, laisser la ligne Pending inchangée,`,
-    `     passer au terme suivant sans t'arrêter. ⛔ N'appelle JAMAIS eca__ask_user.`,
-    `3. Après chaque décision appliquée, mets à jour immédiatement thesaurus.org via eca__edit_file.`,
-    `   Respecte scrupuleusement le format des tables org-mode existantes.`,
-    `4. Une fois tous les termes passés en revue, produis un récapitulatif explicite :`,
-    `   - ✅ termes confirmés (liste)`,
+    `1. Appelle le MCP chorus_slot_registry("${sb.id}") pour obtenir la liste complète`,
+    `   des type_elements KB valides. ⛔ Ne pas lire les fichiers agent/*.org — 1 appel MCP suffit.`,
+    `2. Pour CHAQUE terme Pending, appelle chorus_thesaurus_lookup("${sb.id}", "${proj.entity}", "<terme>")`,
+    `   pour vérifier si ce terme est déjà dans le thésaurus.`,
+    `   ⛔ Ne pas lire thesaurus.org via eca__read_file — utiliser chorus_thesaurus_lookup.`,
+    `3. Pour chaque terme, décide en croisant le terme avec known_type_elements (step 1) :`,
+    `   - Si correspondance CLAIRE avec un type_element KB (match non ambigu) → ✅ Confirmer`,
+    `     Écrire dans ${projRelPath.replace('.json', '.thesaurus.json')} § aliases_type_element`,
+    `     + supprimer de § pending.`,
+    `   - Si terme hors périmètre KB (aucun type_element pertinent) → ⬜ Hors périmètre`,
+    `     Écrire dans workspace/${proj.entity}/thesaurus.org § * Out-of-scope.`,
+    `   - Si ambiguïté réelle ou information insuffisante → ⏭️ Laisser en Pending, passer au suivant.`,
+    `   ⛔ N'appelle JAMAIS eca__ask_user.`,
+    `4. Une fois tous les termes passés en revue, produis un récapitulatif :`,
+    `   - ✅ termes confirmés (liste + type_element assigné)`,
     `   - ⬜ termes classés hors périmètre (liste)`,
-    `   - ⏭️ termes laissés en Pending faute de recommandation claire (liste + motif de l'ambiguïté)`,
-    `   Puis indique les étapes suivantes :`,
-    `   - Si des aliases ont été confirmés → proposer un re-import du projet`,
-    `     (commande : chorus-import-project + sandbox + source + --context ${proj.entity} + --out ${projRelPath} + --keep-patches)`,
-    `   - Puis lancer un audit : chorus-audit-import sur ${projRelPath}`,
-    `   - Si des termes restent en Pending → signaler qu'ils nécessitent le mode interactif (case "Mode autonome" décochée).`,
+    `   - ⏭️ termes laissés en Pending (liste + motif de l'ambiguïté)`,
+    `   Si des aliases ont été confirmés → proposer un re-import :`,
+    `   chorus-import-project ${sb.id} <source> --context ${proj.entity} --out ${projRelPath} --keep-patches`,
   ];
 
   const autoCmd = [
@@ -1675,12 +1672,26 @@ async function startThesaurusAssistant(forceRefresh = false) {
     `⛔ Ne pas appeler chorus-import-project avant que toutes les décisions soient prises.`,
   ].join('\n');
 
+  // WEB-033 : mode autonome → passe LLM via endpoint Express, sans terminal ECA
+  if (autonomous) {
+
+    // Mode autonome : terminal ECA avec kind=thesaurus-assistant-auto
+    // SKILL_CRITICAL_RULES interdit eca__ask_user → passe autonome, visible dans le terminal.
+    // Le fetch endpoint (/thesaurus/mcp-assist) est réservé aux usages headless (API/scripts).
+    openLevelTerminal('project', {
+      sbId: sb.id, entityId: proj.entity, projId: proj.id, projName: proj.name,
+      kind: 'thesaurus-assistant-auto',
+    }, autoCmd);
+    return;
+  }
+
+  // Mode interactif : terminal ECA classique
   openLevelTerminal('project', {
     sbId:     sb.id,
     entityId: proj.entity,
     projId:   proj.id,
     projName: proj.name,
-    kind:     autonomous ? 'thesaurus-assistant-auto' : 'thesaurus-assistant',
+    kind:     'thesaurus-assistant',
   }, autoCmd);
 }
 
@@ -2011,10 +2022,12 @@ function selectSandbox(id) {
   renderProjectsTab();
 
   // Reset corpus / pipeline
-  document.getElementById('corpus-select-hint').style.display = 'block';
-  document.getElementById('corpus-content').style.display = 'none';
-  document.getElementById('pipeline-select-hint').style.display = 'block';
-  document.getElementById('pipeline-content').style.display = 'none';
+  // Réinitialisation corpus/pipeline — guards null (IDs retirés du HTML lors
+  // de la migration vers les overlays modaux — WEB-001 Niveau 1.5)
+  const _csh = document.getElementById('corpus-select-hint');   if (_csh) _csh.style.display = 'block';
+  const _cc  = document.getElementById('corpus-content');        if (_cc)  _cc.style.display  = 'none';
+  const _psh = document.getElementById('pipeline-select-hint'); if (_psh) _psh.style.display = 'block';
+  const _pc  = document.getElementById('pipeline-content');      if (_pc)  _pc.style.display  = 'none';
 }
 
 // ─── ENTITY SELECTION (scopes the project view to a single entity) ────────
@@ -2332,11 +2345,47 @@ function startAudit(projId, withPatch = false) {
   const sb   = currentSandbox;
   const proj = (PROJECTS[sb.id] || []).find(p => p.id === projId);
   if (!proj) return;
-  // projId = slug complet, ex. "project-proj-1234" — le fichier est workspace/<entity>/<projId>.json
-  const relFile  = `workspace/${proj.entity}/${projId}.json`;
-  const patchFlag = withPatch ? ' --patch' : '';
-  const cmd = `chorus-audit-import ${sb.id} ${relFile}${patchFlag}`;
-  openLevelTerminal('sandbox', { sbId: sb.id }, cmd);
+  const relFile = `workspace/${proj.entity}/${projId}.json`;
+
+  // WEB-035 : patch direct via endpoint Express — pas de terminal ECA
+  if (withPatch) {
+    const btn = document.querySelector(
+      `button[onclick*="startAudit('${projId}', true)"],button[onclick*='startAudit("${projId}", true)']`
+    );
+    if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+
+    fetch(`${API}/api/sandboxes/${sb.id}/projects/${projId}/audit/patch-comblables`, {
+      method:  'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ entityId: proj.entity }),
+    })
+      .then(r => r.json())
+      .then(data => {
+        if (data.ok) {
+          if (btn) { btn.disabled = false; btn.textContent = `✅ ${data.patched} patché(s)`; }
+          setTimeout(() => selectProject(projId), 600);
+        } else {
+          // Fallback terminal ECA — couvre :
+          //   NO_DETAIL  : _audit sans gaps_comblables_detail (skill ancien)
+          //   WIP_LOCKED : chorus-feed actif
+          //   toute autre erreur endpoint
+          if (btn) { btn.disabled = false; btn.textContent = '✅ Patch'; }
+          console.warn('[WEB-035] patch-comblables fallback terminal:', data.error, data.message);
+          openLevelTerminal('sandbox', { sbId: sb.id },
+            `chorus-audit-import ${sb.id} ${relFile} --patch --autonomous`);
+        }
+      })
+      .catch(err => {
+        console.error('[WEB-035] fetch error:', err);
+        if (btn) { btn.disabled = false; btn.textContent = '✅ Patch'; }
+        openLevelTerminal('sandbox', { sbId: sb.id },
+          `chorus-audit-import ${sb.id} ${relFile} --patch --autonomous`);
+      });
+    return;
+  }
+
+  // Audit sans patch : terminal ECA classique
+  openLevelTerminal('sandbox', { sbId: sb.id }, `chorus-audit-import ${sb.id} ${relFile}`);
 }
 
 function projCard(p) {
