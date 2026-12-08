@@ -491,3 +491,59 @@ of either a full recompute or a plain ~delete~) reintroduces this exact class of
 Thésaurus tab silently and durably hides real, correctly-persisted confirmations. Rule of
 thumb: never write a partial snapshot into this cache — either compute the full object
 (as ~renderPvThesaurusTab~ does) or delete the entry and let the next render refetch.
+
+* P-21 — thesaurus-assistant terminal protocol never specified the required ~confidence~ marker → confirmed aliases permanently non-cancellable
+
+** Symptom
+Aliases confirmed via the ~thesaurus-assistant~ (or ~-auto~) terminal are correctly written
+to ~<projId>.thesaurus.json § aliases_type_element~/~aliases_slot_values~ and correctly
+displayed as ✅ Resolved in the Thésaurus tab (once P-20 is fixed) — but the ↩️ Annuler
+button never appears for them, unlike aliases confirmed via the webapp's own inline ✅/❌
+buttons.
+
+Incident: sandbox 08-ANSSI-PG-083-CENTRIC, entity eviden, project-import-1796719062742 —
+14 aliases confirmed via the terminal assistant, all shown with plain-text ~confidence~
+values (~"certaine"~, ~"confirmée"~, ~"moyenne (...)"~ ) and none cancellable.
+
+** Root cause
+~chorus-web.js § _pvThesOrigin(confidence)~ only classifies an alias as ~kind:
+'manual-project'~ (→ cancellable, cf. ~renderPvThesaurusTab~'s button-rendering condition)
+when its ~confidence~ text matches a very specific marker:
+#+begin_src text
+validated via chorus-web <YYYY-MM-DD> — project-scoped
+#+end_src
+This marker is only ever written server-side by ~resolveThesaurusPending~
+(~chorus/thesaurus.js~) when a confirmation goes through the webapp's own inline Pending
+buttons. The ~startThesaurusAssistant()~ protocols sent to ECA (~protocolInteractif~ and
+~protocolAutonome~) never told ECA to use this exact format for the ~confidence~ field it
+writes directly into the JSON/org file — any plausible free-text justification
+("certaine", "confirmée (mcp ...)", etc.) was implicitly accepted as a valid confirmation,
+silently producing a permanently non-cancellable alias (classified ~kind: 'import'~, the
+same bucket as auto-resolved-at-import-time aliases, which are cancellable by design).
+
+** Fix applied (2026-12-08)
+Both ~protocolInteractif~ and ~protocolAutonome~ in ~chorus-web.js § startThesaurusAssistant~
+now explicitly mandate the exact ~confidence~ format for every ✅ Confirmer decision:
+#+begin_src text
+"✅ confirmed (validated via chorus-web <today> — project-scoped)"
+#+end_src
+with an explicit instruction never to substitute free text. ~protocolInteractif~ was also
+corrected to point ECA at ~<projId>.thesaurus.json~ (Niveau 2) instead of ~thesaurus.org~
+(Niveau 3) for Pending resolution — it previously told ECA to write confirmations/rejections
+directly into the entity-wide org file, contradicting ENG-071/WEB-027 and the
+~SKILL_CRITICAL_RULES~ already injected server-side in ~terminal.js~ for this same
+~kind~. Out-of-scope decisions remain the one legitimate write into ~thesaurus.org~
+(entity-wide by design).
+
+Existing non-cancellable data (the 14 aliases above) were repaired manually: their
+~confidence~ text was augmented (not replaced, to preserve the original technical
+justification) with the ~— validated via chorus-web <date> — project-scoped~ suffix,
+e.g. ~"certaine (analogie structurelle avec ECDSA generique) — validated via chorus-web
+2026-12-08 — project-scoped"~ — confirmed to match ~_pvThesOrigin~'s regex (suffix
+anywhere in the string, not required at the start).
+
+** Impact if ignored
+Any future protocol/skill text sent to ECA that writes thesaurus confirmations without
+specifying this exact ~confidence~ marker reproduces the same silent trap: the alias is
+functionally confirmed and displayed correctly, but the engineer has no way to undo a bad
+automated decision from the webapp — the only recovery path becomes manual JSON editing.
