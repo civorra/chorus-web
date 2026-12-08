@@ -1477,9 +1477,22 @@ function pvTerminal() {
 // puis indique les étapes suivantes (re-import, audit-import, etc.).
 // WEB-025d — Rafraîchit le cache thésaurus depuis le serveur pour un projet donné.
 // Appelé avant startThesaurusAssistant(true) lors d'un auto-restart multi-termes.
+// Calcule la liste des Pending restants pour le projet courant, SANS
+// réécrire _pvThesaurusCache avec des données partielles — fix (onglet
+// Thésaurus vide après une session assistant) : cette fonction ne recalculait
+// que `pending`, mais écrivait quand même resolvedTypeElement/resolvedSlotValues
+// à `[]` en dur dans le cache partagé avec renderPvThesaurusTab(). Comme ce
+// cache n'est ensuite jamais invalidé ailleurs par un simple changement
+// d'onglet, les alias réellement confirmés (bien présents dans
+// <projId>.thesaurus.json) restaient invisibles indéfiniment tant qu'aucune
+// action manuelle (confirm/reject) ne passait par delete _pvThesaurusCache[...].
+// Invalider complètement le cache ici et laisser renderPvThesaurusTab()
+// refaire un fetch complet à la prochaine ouverture de l'onglet résout le
+// problème : cette fonction retourne désormais directement la liste pending
+// à l'appelant (startThesaurusAssistant) plutôt que de la stocker en cache.
 async function _refreshThesaurusCache(sb, proj) {
   const cacheKey = `${sb.id}/${proj.entity}/${proj.id}`;
-  delete _pvThesaurusCache[cacheKey]; // invalider
+  delete _pvThesaurusCache[cacheKey]; // invalider — renderPvThesaurusTab refetchera au prochain rendu
   let thesaurus = [];
   try {
     const r = await fetch(`${API}/api/sandboxes/${sb.id}/corpus`);
@@ -1497,8 +1510,13 @@ async function _refreshThesaurusCache(sb, proj) {
         .filter(p => !p.scope || p.scope === 'global' || p.scope === entityId)
         .map(p => ({ ...p, shard: globalShard.shard }))
     : [];
+  // Fix (cohérence avec renderPvThesaurusTab § agrégation cross-projets) —
+  // ne garder que (a) les shards Niveau 3 entity et (b) le shard Niveau 2
+  // du projet courant, pas tous les Pending Niveau 2 de l'entity.
   const allPending = [
-    ...entityShards.flatMap(s => s.pending.map(a => ({ ...a, shard: s.shard }))),
+    ...entityShards
+      .filter(s => s.level === 3 || s.projId === proj.id)
+      .flatMap(s => s.pending.map(a => ({ ...a, shard: s.shard }))),
     ...globalPending.filter(gp =>
       !entityShards.some(s => s.pending.some(p => p.term === gp.term && p.sourceImport === gp.sourceImport))
     ),
@@ -1507,14 +1525,7 @@ async function _refreshThesaurusCache(sb, proj) {
   const hasFilter = !!target;
   const matches = (row) => hasFilter &&
     (row.sourceBasename ? row.sourceBasename === target : _basenameNoExt(row.sourceImport) === target);
-  _pvThesaurusCache[cacheKey] = {
-    hasFilter,
-    hasAnyThesaurus: thesaurus.length > 0,
-    entityId, entityIsolated: true,
-    resolvedTypeElement: [],
-    resolvedSlotValues: [],
-    pending: hasFilter ? allPending.filter(matches) : allPending,
-  };
+  return hasFilter ? allPending.filter(matches) : allPending;
 }
 
 // ── Mode autonome vs interactif — thesaurus-assistant ─────────────────────
@@ -1546,13 +1557,18 @@ async function startThesaurusAssistant(forceRefresh = false) {
   const proj = currentProject, sb = currentSandbox;
   if (!proj || !sb) return;
 
-  // WEB-025d: invalider le cache avant le restart pour relire les termes restants
-  if (forceRefresh) await _refreshThesaurusCache(sb, proj);
-
-  // Récupérer les Pending depuis le cache thésaurus
-  const cacheKey = `${sb.id}/${proj.entity}/${proj.id}`;
-  const cached = _pvThesaurusCache[cacheKey];
-  const pending = cached?.pending || [];
+  // WEB-025d: invalider le cache avant le restart pour relire les termes
+  // restants. _refreshThesaurusCache ne stocke plus de cache partiel (fix
+  // onglet Thésaurus vide, voir sa doc) — elle retourne directement la
+  // liste pending à jour quand forceRefresh est demandé.
+  let pending;
+  if (forceRefresh) {
+    pending = await _refreshThesaurusCache(sb, proj);
+  } else {
+    const cacheKey = `${sb.id}/${proj.entity}/${proj.id}`;
+    const cached = _pvThesaurusCache[cacheKey];
+    pending = cached?.pending || [];
+  }
   if (!pending.length) {
     lvlTermAppend('✅ Tous les termes du thésaurus ont été traités.', 'ok');
     return;

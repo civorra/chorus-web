@@ -443,3 +443,51 @@ champ ~conflicts: [{term, existingMapping, newMapping, sourceImport}]~ exposé p
 - Badge 🔴 "N conflit(s) terminologique(s)" ancré vers la section (visible à côté du badge ⚠️ Pending)
 - Section ~<details open>~ avec tableau terme / mapping existant / nouveau mapping / source import
 Visible uniquement si ~conflicts.length > 0~.
+
+* P-20 — _pvThesaurusCache stale: Thésaurus tab stuck empty of resolved aliases after assistant session
+
+** Symptom
+After running the interactive ~thesaurus-assistant~ terminal (with multi-term auto-restart,
+cf. P-05/WEB-025d) and confirming one or several Pending terms, the Thésaurus tab of the
+project (~renderPvThesaurusTab~) shows them as neither Pending nor Resolved — they simply
+vanish from the UI, even though ~<projId>.thesaurus.json § aliases_type_element~ /
+~aliases_slot_values~ correctly contains the confirmed entries on disk (verified directly
+via ~eca__read_file~ on the JSON).
+
+Incident: sandbox 08-ANSSI-PG-083-CENTRIC, entity eviden, project-import-1796719062742 —
+7 aliases correctly confirmed in the Niveau 2 JSON, none visible in the webapp tab.
+
+** Root cause
+~_refreshThesaurusCache(sb, proj)~ — called by ~startThesaurusAssistant(true)~ on every
+WEB-025d auto-restart between Pending terms — was designed only to recompute the remaining
+~pending~ list (needed to decide whether another restart round is required), but it
+unconditionally overwrote the SAME shared cache entry (~_pvThesaurusCache[cacheKey]~) also
+read by ~renderPvThesaurusTab~, hardcoding:
+#+begin_src js
+resolvedTypeElement: [],
+resolvedSlotValues: [],
+#+end_src
+~renderPvThesaurusTab~ only does a full ~fetch(/api/sandboxes/:id/corpus)~ + recompute when
+~_pvThesaurusCache[cacheKey]~ is absent (~if (!cached) { ... }~) — once any
+~thesaurus-assistant~ session has run (even a single-term one, since forceRefresh is always
+true on restart), the cache stays "poisoned" with empty resolved arrays indefinitely, until
+something else happens to call ~delete _pvThesaurusCache[cacheKey]~ (e.g. a manual
+confirm/reject action in the UI, cf. lines ~1338/~1435) — which an engineer who only used
+the terminal assistant (never the inline UI buttons) may never trigger.
+
+** Fix applied (2026-12-08)
+~_refreshThesaurusCache~ no longer writes anything into ~_pvThesaurusCache~: it only
+~delete~s the stale entry (forcing a full refetch on the Thésaurus tab's next render) and
+returns the up-to-date ~pending~ array directly to its caller. ~startThesaurusAssistant~
+now consumes that return value instead of reading it back from the cache object. Also
+aligned its Pending aggregation filter with ~renderPvThesaurusTab~'s per-project scoping
+(~s.level === 3 || s.projId === proj.id~ — see P-05-adjacent fix in the same session,
+"restrict thesaurus Pending aggregation to current project shard") — it previously
+aggregated ALL Niveau 2 pending of the entity, not just the current project's.
+
+** Impact if ignored
+Any future helper that touches ~_pvThesaurusCache[cacheKey]~ with a partial object (instead
+of either a full recompute or a plain ~delete~) reintroduces this exact class of bug: the
+Thésaurus tab silently and durably hides real, correctly-persisted confirmations. Rule of
+thumb: never write a partial snapshot into this cache — either compute the full object
+(as ~renderPvThesaurusTab~ does) or delete the entry and let the next render refetch.
