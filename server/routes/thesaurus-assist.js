@@ -161,7 +161,15 @@ router.post('/sandboxes/:sbId/thesaurus/mcp-assist', async (req, res) => {
         sbId, entityId, d.term,
         d.source_import || null,
         d.decision === 'confirmed' ? 'confirm' : 'reject',
-        d.decision === 'confirmed' ? { typeElement: d.alias, entityId } : { entityId }
+        // Fix (confirmation forcée en Niveau 3) — `projectId` doit être transmis
+        // pour permettre à resolveThesaurusPending() de router la confirmation
+        // en Niveau 2 (project-scoped, workspace/<entity>/<projId>.thesaurus.json)
+        // au lieu de systématiquement tomber en Niveau 3 (entity-wide,
+        // thesaurus.org § Aliases) faute de `opts.projectId` défini — ce qui
+        // rendait ensuite la confirmation non-annulable depuis la webapp
+        // (garde-fou structurel sur a.level === 3). Voir incident sandbox
+        // 08-ANSSI-PG-083-CENTRIC, entity eviden, lignes CKM_RSA_AES_KEY_WRAP.
+        d.decision === 'confirmed' ? { typeElement: d.alias, entityId, projectId: projId } : { entityId }
       );
       if (d.decision === 'confirmed') confirmed.push(d.term);
       else                             outOfScope.push(d.term);
