@@ -379,6 +379,14 @@ function selectProject(projId) {
   if (!currentSandbox) return;
   const proj = (PROJECTS[currentSandbox.id] || []).find(p => p.id === projId);
   if (!proj) return;
+  // Fix (cache thésaurus périmé entre deux projets/sessions) — _pvThesaurusCache
+  // n'est sinon jamais invalidé par une simple navigation (seul un F5 complet
+  // réinitialise les variables JS globales). Si l'onglet Thésaurus de ce projet
+  // a déjà été consulté sous une session JS précédente (ex: avant un fix côté
+  // code, ou après une session thesaurus-assistant qui a modifié les fichiers
+  // sur disque), le cache en mémoire resterait silencieusement périmé sans
+  // cette invalidation explicite à chaque (re)sélection de projet.
+  delete _pvThesaurusCache[`${currentSandbox.id}/${proj.entity}/${proj.id}`];
   currentProject = proj;
 
   // Breadcrumb
@@ -1978,6 +1986,14 @@ function selectSandbox(id) {
   currentSandbox = SANDBOXES.find(s => s.id === id);
   currentProject = null;
   currentEntityId = null; // no entity selected by default
+  // Fix (cache thésaurus périmé entre sandboxes) — purge toutes les entrées
+  // _pvThesaurusCache préfixées par un autre sandbox.id que celui-ci, par
+  // cohérence avec l'invalidation faite dans selectProject(). Évite qu'un
+  // retour ultérieur sur un sandbox déjà visité resserve un cache obsolète
+  // sans qu'un F5 complet de la page soit nécessaire.
+  for (const key of Object.keys(_pvThesaurusCache)) {
+    if (!key.startsWith(`${id}/`)) delete _pvThesaurusCache[key];
+  }
   // Reset fold state for the new sandbox (start collapsed)
   window._ctxExpandState = {};
 

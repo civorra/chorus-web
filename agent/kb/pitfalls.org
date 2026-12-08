@@ -547,3 +547,41 @@ Any future protocol/skill text sent to ECA that writes thesaurus confirmations w
 specifying this exact ~confidence~ marker reproduces the same silent trap: the alias is
 functionally confirmed and displayed correctly, but the engineer has no way to undo a bad
 automated decision from the webapp — the only recovery path becomes manual JSON editing.
+
+* P-22 — _pvThesaurusCache never invalidated on project/sandbox switch — stale UI survives a server-side fix until full page reload
+
+** Symptom
+After fixing a bug affecting the computation stored in ~_pvThesaurusCache~ (e.g. P-20), an
+engineer who had already opened the Thésaurus tab for a given project in the SAME browser
+tab/session before the fix continues to see the stale (broken) data when re-selecting that
+project — even though a fresh fetch of ~/api/sandboxes/:id/corpus~ confirms the underlying
+data is correct. Only a full page reload (F5 / Ctrl+Maj+R) resolves it, since that resets
+all JS globals including ~_pvThesaurusCache~.
+
+Incident: sandbox 08-ANSSI-PG-083-CENTRIC, entity eviden, project-import-1796035281375 —
+reported as "elements no longer visible" the session right after the P-20 fix; the API
+response was confirmed correct (81+51 resolved aliases), isolating the cause to the
+browser-side cache rather than a regression.
+
+** Root cause
+~_pvThesaurusCache[cacheKey]~ (keyed ~"${sb.id}/${entity}/${projId}"~) is only ever written
+by ~renderPvThesaurusTab~ (full recompute) or deleted by a handful of explicit call sites
+(inline confirm/reject actions, ~_refreshThesaurusCache~). Neither ~selectProject()~ nor
+~selectSandbox()~ — the two functions that change which project/sandbox's Thésaurus tab the
+user will next see — ever touched this cache. A stale entry (from a bug, or simply from
+data that changed on disk via an external tool/skill since the tab was last opened) survives
+indefinitely across project/sandbox navigation within the same page session.
+
+** Fix applied (2026-12-08)
+- ~selectProject(projId)~ now deletes ~_pvThesaurusCache[cacheKey]~ for the project being
+  selected, unconditionally, before setting ~currentProject~ — guarantees the next Thésaurus
+  tab render for that project always does a full refetch.
+- ~selectSandbox(id)~ purges every ~_pvThesaurusCache~ entry not prefixed with the new
+  sandbox's id — covers the case of switching away and back to a sandbox within the same
+  page session.
+
+** Impact if ignored
+Any future bug fix touching thesaurus computation (scanner, aggregation filters, resolver)
+will appear "not to work" for engineers mid-session, generating false regression reports —
+exactly as happened here — until they think to hard-reload the page. This class of report
+wastes investigation time re-confirming already-fixed logic.
