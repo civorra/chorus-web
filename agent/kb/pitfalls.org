@@ -585,3 +585,62 @@ Any future bug fix touching thesaurus computation (scanner, aggregation filters,
 will appear "not to work" for engineers mid-session, generating false regression reports —
 exactly as happened here — until they think to hard-reload the page. This class of report
 wastes investigation time re-confirming already-fixed logic.
+
+* P-23 — Malformed Niveau 2 thesaurus JSON (object instead of array) crashes the ENTIRE sandbox's thesaurus scan
+
+** Symptom
+~GET /api/sandboxes/:id/corpus~ returns HTTP 500 with
+~"(data.aliases_type_element || []).map is not a function"~ — every project in the sandbox
+loses its Thésaurus tab, not just the one whose ~<projId>.thesaurus.json~ is malformed.
+
+Incident: sandbox 08-ANSSI-PG-083-CENTRIC, entity eviden — an in-progress
+~chorus-import-project~ session (CBOM re-import) wrote
+~project-import-1796747815820.thesaurus.json~ with ~aliases_type_element~/
+~aliases_slot_values~ as a term-indexed OBJECT:
+#+begin_src json
+"aliases_type_element": { "AES-128-CBC": { "type_element": "chiffrement_bloc", ... } }
+#+end_src
+instead of the array-of-entries format used by every other import in this sandbox (and
+documented, if implicitly, by ~chorus-import-project.md~):
+#+begin_src json
+"aliases_type_element": [ { "term": "AES-128-CBC", "type_element": "chiffrement_bloc", ... } ]
+#+end_src
+
+** Root cause
+Two compounding issues:
+1. ~chorus-import-project.md~ § "Write format per section" shows the JSON shape of a
+   *single entry* but never explicitly states the top-level container is an *array* —
+   an LLM session can plausibly (and did, this time) infer an object keyed by term
+   instead, especially when writing many entries incrementally via ~eca__edit_file~.
+2. ~chorus/thesaurus.js § scanSandboxThesaurus~ read ~data.aliases_type_element~ with
+   ~(data.x || []).map(...)~ — a non-array object is truthy, so ~|| []~ never applies,
+   and ~.map()~ does not exist on a plain object → uncaught ~TypeError~. No ~try/catch~
+   wrapped this specific transform (only the preceding ~JSON.parse~ was guarded), so the
+   exception propagated out of the per-project loop and aborted the scan for the entire
+   sandbox.
+
+** Fix applied (2026-12-08)
+In ~scanSandboxThesaurus~ (Niveau 2 shard loop):
+- New ~_asArray(val, label, projId)~ helper: returns ~val~ unchanged if it is already an
+  array, otherwise logs a targeted ~console.warn~ (naming the offending ~label~ and
+  ~projId~) and returns ~[]~ — used for ~aliases_type_element~, ~aliases_slot_values~,
+  ~pending~, and ~out_of_scope~.
+- Each project's shard construction is now wrapped in its own ~try/catch~: a genuinely
+  unexpected error in one project's file degrades to a skipped shard (with a
+  console.warn identifying it) rather than crashing ~scanSandboxThesaurus~ for the whole
+  sandbox.
+- Verified: a sandbox containing one shard with object-shaped ~aliases_type_element~
+  alongside normally-shaped shards now returns HTTP 200 with all valid shards present
+  (malformed one silently excluded, logged).
+
+** Impact if ignored
+A single malformed project thesaurus file — from any writer, not just ECA sessions:
+manual edits, future skill bugs, partial/interrupted writes — takes down the Thésaurus
+tab for every project in the sandbox simultaneously, with no indication in the UI of
+which file is at fault (only a generic 500). Engineers must grep the filesystem by hand
+to find the culprit, as was done here.
+
+** Follow-up (not yet done)
+~chorus-import-project.md~ / ~chorus-cbom-import.md~ should be made to show a full
+*file-level* JSON example (array wrapper included) for the Niveau 2 thesaurus format,
+not just a single-entry fragment — see engine repo, same incident.

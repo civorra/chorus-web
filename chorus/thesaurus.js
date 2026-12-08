@@ -384,6 +384,30 @@ function scanSandboxThesaurus(sbPath) {
   });
 
   // ── Niveau 2 — shards projet (workspace/<entity>/<projId>.thesaurus.json) ─
+  //
+  // Fix (incident sandbox 08-ANSSI-PG-083-CENTRIC, 2026-12-08) — un import a
+  // produit aliases_type_element/aliases_slot_values sous forme d'OBJET indexé
+  // par terme (`{ "AES-128-CBC": {...} }`) au lieu du tableau attendu
+  // (`[{ term: "AES-128-CBC", ... }]`), documenté mais pas explicitement
+  // formalisé dans chorus-import-project.md. `(data.x || []).map(...)` plante
+  // sur un objet (truthy → `|| []` ne s'applique pas, `.map` n'existe pas sur
+  // un objet) — sans garde, cette exception remontait non catchée et cassait
+  // `scanSandboxThesaurus()` pour TOUT le sandbox (HTTP 500 sur
+  // /api/sandboxes/:id/corpus), pas seulement le projet fautif.
+  //
+  // `_asArray()` normalise toute valeur non-tableau en tableau vide (avec un
+  // warning console ciblé incluant le projId fautif, pour diagnostic rapide)
+  // et le `try/catch` par fichier isole toute erreur inattendue restante à ce
+  // seul shard — un fichier malformé ne doit jamais empêcher les autres
+  // projets du sandbox de s'afficher.
+  const _asArray = (val, label, projId) => {
+    if (Array.isArray(val)) return val;
+    if (val != null) {
+      console.warn(`[thesaurus] ${label} is not an array in project "${projId}" — ignored (expected [...], got ${typeof val})`);
+    }
+    return [];
+  };
+
   const level2Shards = [];
   for (const [entity] of entities.entries()) {
     // WEB-028 : resolver entity-aware pour les IDs séquentiels.
@@ -394,32 +418,36 @@ function scanSandboxThesaurus(sbPath) {
       if (!content) continue;
       let data;
       try { data = JSON.parse(content); } catch { continue; }
-      level2Shards.push({
-        entity,
-        shard: entity,
-        level: 2,
-        projId,
-        aliasesTypeElement: (data.aliases_type_element || []).map(a => ({
-          term: a.term, target: a.type_element, confidence: a.confidence,
-          sourceImport: a.source_import || null,
-          sourceBasename: a.source_import ? res2(a.source_import) : null,
-        })),
-        aliasesSlotValues: (data.aliases_slot_values || []).map(a => ({
-          term: a.term, slot: a.slot, value: a.value, confidence: a.confidence,
-          sourceImport: a.source_import || null,
-          sourceBasename: a.source_import ? res2(a.source_import) : null,
-        })),
-        // ENG-071 — Pending vit en Niveau 2 (project JSON § "pending"), plus en Niveau 3 entity org.
-        pending: (data.pending || []).map(p => ({
-          term:            p.term,
-          proposed:        p.proposed_mapping || '',
-          flag:            p.flag || '⚠️ _a_confirmer',
-          sourceImport:    p.source_import || null,
-          scope:           null,
-          sourceBasename:  p.source_import ? res2(p.source_import) : null,
-        })),
-        outOfScope: (data.out_of_scope || []).map(a => ({ term: a.term, reason: a.reason || '' })),
-      });
+      try {
+        level2Shards.push({
+          entity,
+          shard: entity,
+          level: 2,
+          projId,
+          aliasesTypeElement: _asArray(data.aliases_type_element, 'aliases_type_element', projId).map(a => ({
+            term: a.term, target: a.type_element, confidence: a.confidence,
+            sourceImport: a.source_import || null,
+            sourceBasename: a.source_import ? res2(a.source_import) : null,
+          })),
+          aliasesSlotValues: _asArray(data.aliases_slot_values, 'aliases_slot_values', projId).map(a => ({
+            term: a.term, slot: a.slot, value: a.value, confidence: a.confidence,
+            sourceImport: a.source_import || null,
+            sourceBasename: a.source_import ? res2(a.source_import) : null,
+          })),
+          // ENG-071 — Pending vit en Niveau 2 (project JSON § "pending"), plus en Niveau 3 entity org.
+          pending: _asArray(data.pending, 'pending', projId).map(p => ({
+            term:            p.term,
+            proposed:        p.proposed_mapping || '',
+            flag:            p.flag || '⚠️ _a_confirmer',
+            sourceImport:    p.source_import || null,
+            scope:           null,
+            sourceBasename:  p.source_import ? res2(p.source_import) : null,
+          })),
+          outOfScope: _asArray(data.out_of_scope, 'out_of_scope', projId).map(a => ({ term: a.term, reason: a.reason || '' })),
+        });
+      } catch (e) {
+        console.warn(`[thesaurus] skipping malformed Niveau 2 shard "${projId}" (entity ${entity}): ${e.message}`);
+      }
     }
   }
 
