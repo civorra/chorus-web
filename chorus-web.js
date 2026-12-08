@@ -895,8 +895,23 @@ async function renderPvThesaurusTab() {
           .filter(p => !p.scope || p.scope === 'global' || p.scope === entityId)
           .map(p => ({ ...p, shard: globalShard.shard }))
       : [];
+    // Fix (agrégation cross-projets des Pending) — un Pending Niveau 2
+    // (<projId>.thesaurus.json § "pending") appartient structurellement au
+    // projet qui l'a produit. Précédemment, tous les shards Niveau 2 de
+    // l'entity étaient agrégés sans filtre de projId, faisant remonter dans
+    // CHAQUE projet de l'entity les Pending non résolus de TOUS les autres
+    // projets (incident : sandbox 08-ANSSI-PG-083-CENTRIC, entity eviden —
+    // 5 Pending d'imports antérieurs visibles dans l'onglet Thésaurus d'un
+    // projet sans rapport). Restriction : ne garder que (a) le shard
+    // Niveau 2 du projet courant (s.projId === proj.id) et (b) les shards
+    // Niveau 3 entity (pending normalement vide depuis ENG-071, conservé
+    // par robustesse pour les données legacy). Les Pending des AUTRES
+    // projets de l'entity ne sont plus affichés ici — chacun doit être
+    // traité depuis l'onglet Thésaurus de SON propre projet.
     const allPending = [
-      ...shardsToUse.flatMap(s => s.pending.map(a => ({ ...a, shard: s.shard }))),
+      ...shardsToUse
+        .filter(s => s.level === 3 || s.projId === proj.id)
+        .flatMap(s => s.pending.map(a => ({ ...a, shard: s.shard }))),
       // Dédoublonnage : exclure les Pending global déjà présents dans shardsToUse
       ...globalPending.filter(gp =>
         !shardsToUse.some(s => s.pending.some(p => p.term === gp.term && p.sourceImport === gp.sourceImport))
@@ -913,20 +928,16 @@ async function renderPvThesaurusTab() {
     const matches = (row) => hasFilter &&
       (row.sourceBasename ? row.sourceBasename === target : _basenameNoExt(row.sourceImport) === target);
 
-    // Fix (visibilité thésaurus Pending) — ne plus faire disparaître
-    // silencieusement les Pending entity dont le sourceBasename ne matche
-    // pas le projet courant : un terme `* Pending` reste par construction
-    // "à confirmer", donc il doit rester actionnable depuis AU MOINS un
-    // projet de l'entity, sinon il ne peut jamais être tranché (incident :
-    // sandbox 08-ANSSI-PG-083-CENTRIC, entity eviden, 5 termes Hybrid
-    // KEM/CKM_RSA_AES_KEY_WRAP invisibles dans l'onglet Thésaurus du projet
-    // bien que `sourceBasename` résolve correctement — le vrai risque est
-    // qu'un futur mismatch de résolution les rende invisibles PARTOUT sans
-    // aucun signal). On calcule donc, en plus des Pending filtrés par
-    // pertinence projet, le reliquat non matché de l'entity et on l'affiche
-    // dans une section distincte, repliée, plutôt que de le faire disparaître.
-    const matchedPending  = hasFilter ? allPending.filter(matches) : allPending;
-    const otherPending    = hasFilter ? allPending.filter(p => !matches(p)) : [];
+    // Fix (agrégation cross-projets) — `allPending` est désormais déjà
+    // restreint au shard Niveau 2 du projet courant (+ Niveau 3 entity, cf.
+    // plus haut) : plus besoin de filtrer par `sourceBasename` ici, et plus
+    // de section "autres Pending de l'entity" (cf. suppression ci-dessous).
+    // Un Pending Niveau 2 appartient à son projet par construction (c'est
+    // le fichier <projId>.thesaurus.json lui-même qui le scope), le matching
+    // par sourceBasename — fragile (résolution #+SOURCE:, collisions d'IDs
+    // séquentiels, cf. WEB-028) — n'est plus nécessaire pour cette décision.
+    const matchedPending  = allPending;
+    const otherPending    = [];
 
     // P-18 fix — collecter les conflits (mapping collision cross-import)
     // depuis les shards Niveau 3. Les shards Niveau 2 (JSON projet) n'ont
@@ -1120,15 +1131,11 @@ async function renderPvThesaurusTab() {
   // (called by index, cf. inline onclick) can retrieve shard/term/
   // sourceImport without re-escaping these values in the HTML.
   //
-  // Fix (visibilité thésaurus Pending) — les Pending de l'entity qui ne
-  // matchent pas le sourceBasename du projet courant (`otherPending`) ne
-  // doivent plus disparaître silencieusement : ils restent "à confirmer"
-  // par construction, donc actionnables, mais affichés dans une section
-  // distincte repliée (§ plus bas) pour ne pas polluer la vue filtrée.
-  // Les deux tableaux partagent le même tableau d'indices _pvPendingRows
-  // (otherPending à la suite) pour que les handlers onclick(i) restent
-  // cohérents entre les deux sections. (otherPendingDeduped calculé plus
-  // haut, avec nPendingTotal, pour le badge d'ancrage précoce.)
+  // Fix (agrégation cross-projets) — `otherPending`/`otherPendingDeduped`
+  // sont désormais toujours vides (allPending filtré au shard Niveau 2 du
+  // projet courant, cf. § calcul de allPending). `_pvPendingRows` les
+  // concatène encore par robustesse/compat (handlers onclick(i) inchangés)
+  // mais la section HTML correspondante a été supprimée — voir plus bas.
   _pvPendingRows = [...filteredPending, ...otherPendingDeduped];
 
   html += `<div id="pv-thes-pending-section" style="margin-bottom:16px;scroll-margin-top:16px">
@@ -1187,75 +1194,12 @@ async function renderPvThesaurusTab() {
   }
   html += `</div>`;
 
-  // ── Fix (visibilité thésaurus Pending) — autres Pending de l'entity ────
-  // Section repliée, visible même quand elle ne concerne pas le fichier
-  // source du projet courant : un terme `* Pending` reste par construction
-  // "à confirmer" ; le faire disparaître silencieusement du seul fait qu'il
-  // n'a pas pu être rattaché au projet courant (sourceBasename différent,
-  // résolution #+SOURCE: cassée, etc.) crée une dette thésaurus invisible
-  // qui ne peut jamais être tranchée — incident constaté : sandbox
-  // 08-ANSSI-PG-083-CENTRIC, entity eviden, 5 termes (CKM_RSA_AES_KEY_WRAP +
-  // 4 Hybrid KEM) absents de l'onglet Thésaurus du projet bien que
-  // `sourceBasename` résolve correctement par ailleurs. Les actions
-  // Confirmer/Rejeter restent disponibles (mêmes handlers, index décalé —
-  // cf. _pvPendingRows = [...filteredPending, ...otherPendingDeduped]).
-  if (hasFilter && otherPendingDeduped.length) {
-    const offset = filteredPending.length;
-    html += `<details style="margin-bottom:16px;border:1px solid var(--border);border-radius:6px;padding:6px 10px">
-      <summary style="cursor:pointer;font-size:11px;font-weight:600;color:var(--warn);text-transform:uppercase;letter-spacing:.06em">
-        ⚠️ Autres termes en attente dans l'entity <code>${escapeHtml(entityId||'')}</code> (${otherPendingDeduped.length}) — non rattachés à ce projet
-      </summary>
-      <div style="font-size:11px;color:var(--text-muted);margin:6px 0 10px">
-        Ces termes figurent dans <code>workspace/${escapeHtml(entityId||'')}/thesaurus.org</code> mais leur
-        <code>Source import</code> n'a pas pu être rattaché au fichier source de ce projet
-        (<code>${escapeHtml(proj.sourceBasename||'?')}</code>). Ils restent à confirmer/rejeter — ne pas les ignorer.
-      </div>
-      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
-        <thead><tr style="border-bottom:1px solid var(--border)">
-          <th style="text-align:left;padding:4px 8px;color:var(--text-muted);font-weight:600">Terme projet</th>
-          <th style="text-align:left;padding:4px 8px;color:var(--text-muted);font-weight:600">Mapping proposé</th>
-          <th style="text-align:left;padding:4px 8px;color:var(--text-muted);font-weight:600">Source import</th>
-          <th style="text-align:left;padding:4px 8px;color:var(--text-muted);font-weight:600">Action</th>
-        </tr></thead>
-        <tbody>${otherPendingDeduped.map((p, j) => {
-          const i = offset + j;
-          return `
-        <tr style="border-bottom:1px solid var(--border-light)">
-          <td style="padding:4px 8px;color:var(--text-secondary)">${p.term}</td>
-          <td style="padding:4px 8px;color:var(--warn);font-family:'JetBrains Mono',monospace;font-size:11px">${p.proposed || ''}</td>
-          <td style="padding:4px 8px;color:var(--text-muted);font-size:11px">${p.sourceImport || '—'}</td>
-          <td style="padding:4px 8px;white-space:nowrap">
-            <button class="btn btn-ghost" style="font-size:11px;padding:2px 8px;color:var(--success)" onclick="pvThesToggleConfirm(${i})" id="pv-thes-confirm-btn-${i}">✅ Confirmer</button>
-            <button class="btn btn-ghost" style="font-size:11px;padding:2px 8px;color:var(--error)" onclick="pvThesReject(${i})">❌ Rejeter</button>
-            ${p.sourceImport ? `<button class="btn btn-ghost" style="font-size:11px;padding:2px 8px;color:var(--text-muted)" onclick="pvThesOpenImportReport('${p.sourceImport}','${escapeHtml(p.shard||'')}','${escapeHtml(p.term)}')" title="Voir la section _a_confirmer dans ${p.sourceImport}.org">📄 voir détail</button>` : ''}
-          </td>
-        </tr>
-        <tr id="pv-thes-confirm-row-${i}" hidden style="border-bottom:1px solid var(--border-light)">
-          <td colspan="4" style="padding:8px;background:var(--bg-elevated)">
-            <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
-              <div>
-                <label style="display:block;font-size:10px;color:var(--text-muted);margin-bottom:2px">type_element *</label>
-                <input class="form-input" style="font-size:12px;padding:4px 8px;width:220px" id="pv-thes-te-${i}" value="${_pvGuessTypeElement(p.proposed)}">
-              </div>
-              <div>
-                <label style="display:block;font-size:10px;color:var(--text-muted);margin-bottom:2px">slot (optionnel)</label>
-                <input class="form-input" style="font-size:12px;padding:4px 8px;width:160px" id="pv-thes-slot-${i}" value="${_pvGuessSlotHint(p.proposed).slot}">
-              </div>
-              <div>
-                <label style="display:block;font-size:10px;color:var(--text-muted);margin-bottom:2px">value (optionnel)</label>
-                <input class="form-input" style="font-size:12px;padding:4px 8px;width:160px" id="pv-thes-val-${i}" value="${_pvGuessSlotHint(p.proposed).value}">
-              </div>
-              <button class="btn btn-primary" style="font-size:11px;padding:4px 10px" onclick="pvThesConfirm(${i})" title="Confirmer pour ce projet uniquement — enregistré en Niveau 2 (project-scoped, workspace/${escapeHtml(currentProject?.entity||'entity')}/${escapeHtml(currentProject?.id||'projId')}.thesaurus.json)">🔑 Valider (projet)</button>
-              <button class="btn btn-ghost" style="font-size:11px;padding:4px 10px;color:#A78BFA;border-color:#A78BFA" onclick="pvThesPromote(${i})" title="Confirmer pour TOUTE l'entity ${escapeHtml(currentProject?.entity||'')} — s'appliquera à tous les futurs imports sans restriction de projet">🏢 Promouvoir au niveau ${escapeHtml(currentProject?.entity||'entity')}</button>
-              <button class="btn btn-ghost" style="font-size:11px;padding:4px 10px" onclick="pvThesToggleConfirm(${i})">Annuler</button>
-            </div>
-          </td>
-        </tr>`;
-        }).join('')}
-        </tbody>
-      </table></div>
-    </details>`;
-  }
+  // Fix (agrégation cross-projets des Pending) — la section "Autres
+  // termes en attente dans l'entity" a été supprimée : `otherPendingDeduped`
+  // est désormais toujours vide (allPending est filtré en amont sur le
+  // projet courant, cf. § calcul de allPending). Les Pending d'un AUTRE
+  // projet de l'entity doivent être traités depuis l'onglet Thésaurus de
+  // CE projet, pas agrégés ici.
 
   // ── P-18 fix — Conflicts section ───────────────────────────────
   // Affiche les conflits terminologiques cross-import (même terme,
