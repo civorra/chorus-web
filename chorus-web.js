@@ -1518,12 +1518,25 @@ async function _refreshThesaurusCache(sb, proj) {
 }
 
 // ── Mode autonome vs interactif — thesaurus-assistant ─────────────────────
-// Préférence persistée en localStorage (par défaut : interactif, inchangé).
+// Préférence persistée en localStorage.
 // Pas de dépendance à un projet/sandbox précis : c'est un réglage global de
 // session de travail, cohérent avec un seul bouton 🤖 Assistant dans l'onglet.
+//
+// Défaut changé à AUTONOME (valeur absente en localStorage → '1') suite au
+// bug ECA documenté en WEB-025d : après un eca__edit_file exécuté dans le
+// contexte d'une continuation post-eca__ask_user, le second appel LLM ne
+// redémarre jamais côté ECA → session interactive bloquée indéfiniment.
+// Le mode autonome n'appelle jamais eca__ask_user (protocolAutonome) et est
+// donc structurellement immunisé contre ce bug. L'utilisateur garde la
+// possibilité de repasser en interactif via la case à cocher pour les cas
+// nécessitant une décision humaine argumentée (ambiguïtés réelles laissées
+// ⏭️ Pending par le mode autonome).
 function _getThesaurusAutonomousMode() {
-  try { return localStorage.getItem('chorus-thesaurus-autonomous') === '1'; }
-  catch { return false; }
+  try {
+    const v = localStorage.getItem('chorus-thesaurus-autonomous');
+    return v === null ? true : v === '1';
+  }
+  catch { return true; }
 }
 function _setThesaurusAutonomousMode(checked) {
   try { localStorage.setItem('chorus-thesaurus-autonomous', checked ? '1' : '0'); } catch {}
@@ -5246,6 +5259,15 @@ let _lvlTermSessionId = null;
 let _lvlTermAbortCtrl = null;  // AbortController de la requête SSE courante
 let _lvlTermLastCmd   = null;  // dernière commande exécutée (pour Retry)
 let _lvlTermMinimized = false; // true si le terminal est réduit (overlay masqué, stream/session toujours vivants)
+// WEB-025d watchdog — filet de sécurité côté client pour le mode interactif
+// thesaurus-assistant. Le bug ECA documenté (continuation post-ask_user
+// bloquée) est normalement absorbé serveur-side (thesaurus-restart → fermeture
+// proactive → relance auto), mais si cette chaîne casse silencieusement
+// (edit_file non détecté, Pending non décompté, etc.) plus aucun événement
+// SSE n'arrive et l'overlay reste figé indéfiniment. Ce timer détecte
+// l'absence d'événement prolongée et affiche un bouton de relance manuelle.
+let _lvlTermWatchdogHandle   = null;
+const LVL_TERM_WATCHDOG_MS   = 20000; // 20s sans événement → suspect
 // Regroupement visuel des sous-agents parallèles (Engine/TODO.org [#J]
 // Axe 5, étape 3) — subagentChatId → élément DOM de la section pliable
 // correspondante, pour router chaque 'subagent-tool' reçu vers la bonne
@@ -5839,6 +5861,61 @@ function levelTerminalStop() {
       body: JSON.stringify({ sessionId: _lvlTermSessionId }),
     }).catch(() => {});
   }
+  _lvlTermClearWatchdog();
+}
+
+// ── WEB-025d watchdog (filet de sécurité, mode interactif thesaurus) ──────
+// Voir déclaration de _lvlTermWatchdogHandle/LVL_TERM_WATCHDOG_MS plus haut.
+// Armé uniquement pour ctx.kind === 'thesaurus-assistant' (jamais pour
+// '-auto', ni pour les autres kinds — ces derniers peuvent légitimement
+// rester silencieux longtemps, ex: chorus-feed/chorus-check). Réarmé à
+// chaque événement SSE reçu (voir appel _lvlTermArmWatchdog() en tête de
+// boucle de lecture) — ne se déclenche donc que sur un silence réel.
+function _lvlTermClearWatchdog() {
+  if (_lvlTermWatchdogHandle) { clearTimeout(_lvlTermWatchdogHandle); _lvlTermWatchdogHandle = null; }
+  const w = document.getElementById('lvl-term-watchdog-line');
+  if (w) w.remove();
+}
+
+function _lvlTermArmWatchdog(ctx) {
+  _lvlTermClearWatchdog();
+  if (ctx?.kind !== 'thesaurus-assistant') return; // mode interactif uniquement
+  _lvlTermWatchdogHandle = setTimeout(() => {
+    _lvlTermWatchdogHandle = null;
+    const out = document.getElementById('lvl-term-output');
+    if (!out || document.getElementById('lvl-term-watchdog-line')) return;
+    const line = document.createElement('div');
+    line.id = 'lvl-term-watchdog-line';
+    line.className = 'eca-session-line warn';
+    line.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap';
+    line.innerHTML =
+      `<span>⚠️ Aucune réponse depuis ${Math.round(LVL_TERM_WATCHDOG_MS / 1000)}s — ` +
+      `session probablement bloquée (bug ECA connu, WEB-025d). ` +
+      `Le mode 🤖 autonome n'est pas affecté par ce bug.</span>`;
+    const relaunchBtn = document.createElement('button');
+    relaunchBtn.className = 'lvl-term-retry-btn';
+    relaunchBtn.textContent = '🔁 Relancer manuellement';
+    relaunchBtn.onclick = () => {
+      relaunchBtn.disabled = true;
+      relaunchBtn.textContent = '🔁 Relance…';
+      levelTerminalStop();
+      if (ctx.sbId && _lvlTermSessionId) {
+        fetch(`${API}/api/sandboxes/${ctx.sbId}/terminal`, {
+          method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: _lvlTermSessionId }),
+        }).catch(() => {}).finally(() => {
+          line.remove();
+          setTimeout(() => startThesaurusAssistant(true), 400);
+        });
+      } else {
+        line.remove();
+        setTimeout(() => startThesaurusAssistant(true), 400);
+      }
+    };
+    line.appendChild(relaunchBtn);
+    out.appendChild(line);
+    out.scrollTop = out.scrollHeight;
+  }, LVL_TERM_WATCHDOG_MS);
 }
 
 // ─── DOM RING BUFFER — cap on the number of live displayed nodes ──────────
@@ -6334,6 +6411,10 @@ async function levelTerminalExec(cmd) {
   // AbortController pour ce fetch
   _lvlTermAbortCtrl = new AbortController();
 
+  // WEB-025d watchdog — armé ici (no-op si ctx.kind !== 'thesaurus-assistant'),
+  // réarmé à chaque événement SSE reçu ci-dessous.
+  _lvlTermArmWatchdog(ctx);
+
   // ── Read the SSE streaming response ──────────────────────────────
   // ROUTE 5bis now returns text/event-stream:
   //   event: chunk   data: { text }          ← streamed token
@@ -6397,6 +6478,10 @@ async function levelTerminalExec(cmd) {
           const evt = evtM[1];
           let data = {};
           if (datM) { try { data = JSON.parse(datM[1]); } catch {} }
+
+          // WEB-025d watchdog — tout événement reçu prouve que la session
+          // n'est pas bloquée ; réarme le timer de silence.
+          _lvlTermArmWatchdog(ctx);
 
           if (evt === 'chunk') {
             ensureThinkingRemoved();
@@ -6469,11 +6554,13 @@ async function levelTerminalExec(cmd) {
 
           } else if (evt === 'error') {
             ensureThinkingRemoved();
+            _lvlTermClearWatchdog();
             lvlTermAppend(`✖ Erreur eca-server : ${data.message || '?'}`, 'err');
             break outer;
 
           } else if (evt === 'done') {
             ensureThinkingRemoved();
+            _lvlTermClearWatchdog();
             // Clean up the textual "DONE" marker that ECA sometimes writes at
             // the end of a response (cf. DONE_INSTRUCTION in server.js), but
             // the badge is now UNCONDITIONAL: the end of processing is signalled
@@ -6608,6 +6695,7 @@ async function levelTerminalExec(cmd) {
     }
   } finally {
     _lvlTermAbortCtrl = null;
+    _lvlTermClearWatchdog();
     const stopBtn = document.getElementById('lvl-term-stop-btn');
     if (stopBtn) stopBtn.hidden = true;
     if (input) { input.disabled = false; if (!_lvlTermMinimized) input.focus(); }

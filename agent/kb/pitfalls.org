@@ -110,6 +110,35 @@ to an ask_user and calling the next one (e.g., while writing to thesaurus files)
 Refactoring the terminal SSE close logic without preserving all three guards will
 cause session drops mid-interaction for thesaurus-assistant and other multi-turn skills.
 
+** Client-side hardening (2026-12-08 — observed in production: interactive mode
+   stayed stuck after the 1st term despite WEB-025d server-side guards)
+Two independent mitigations added in ~chorus-web.js~, since the server-side
+restart chain (thesaurus-restart → proactive close → frontend auto-restart)
+can itself fail silently (edit_file path mismatch, Pending count not actually
+decreasing from the server's point of view, a 'done' arriving through another
+code path than the happy one, etc.):
+
+1. *Autonomous mode is now the default* (~_getThesaurusAutonomousMode()~ —
+   absent localStorage key now resolves to ~true~ instead of ~false~).
+   ~thesaurus-assistant-auto~ never calls ~eca__ask_user~, so it is
+   structurally immune to the ECA continuation bug described above. Existing
+   users who had never touched the checkbox silently move to autonomous on
+   next load — anyone relying on interactive-by-default must now explicitly
+   uncheck "🤖 Assistant" once.
+2. *Client watchdog* (~_lvlTermArmWatchdog~/~_lvlTermClearWatchdog~,
+   ~LVL_TERM_WATCHDOG_MS = 20000~): armed only for ~ctx.kind ===
+   'thesaurus-assistant'~ (interactive mode), re-armed on every SSE event
+   received, cleared on ~done~/~error~/~stop~/~finally~. If no SSE event
+   arrives for 20s, appends a warning line with a "🔁 Relancer manuellement"
+   button that stops the stuck session (DELETE ~/terminal~), then calls
+   ~startThesaurusAssistant(true)~ — the same recovery path already used by
+   the server-driven ~thesaurus-restart~ auto-restart.
+
+⛔ The watchdog is scoped to ~kind === 'thesaurus-assistant'~ only — never
+armed for ~'-auto'~ nor for other kinds (~strengthen~, ~pipeline-feed~, plain
+chorus-check runs, etc.) which can legitimately stay silent for a long time
+between tool calls.
+
 * P-06 — _audit block: must be at root JSON level, NOT inside _import
 
 ** Symptom
