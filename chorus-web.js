@@ -1167,7 +1167,7 @@ async function renderPvThesaurusTab() {
       <tbody>${filteredPending.map((p, i) => `
         <tr style="border-bottom:1px solid var(--border-light)">
           <td style="padding:4px 8px;color:var(--text-secondary)">${p.term}</td>
-          <td style="padding:4px 8px;color:var(--warn);font-family:'JetBrains Mono',monospace;font-size:11px">${p.proposed || ''}</td>
+          <td style="padding:4px 8px;color:var(--warn);font-family:'JetBrains Mono',monospace;font-size:11px">${p.type_element ? `type_element = ${p.type_element}` : (p.proposed || '<em style="color:var(--text-muted)">—</em>')}</td>
           <td style="padding:4px 8px;white-space:nowrap">
             <button class="btn btn-ghost" style="font-size:11px;padding:2px 8px;color:var(--success)" onclick="pvThesToggleConfirm(${i})" id="pv-thes-confirm-btn-${i}">✅ Confirmer</button>
             <button class="btn btn-ghost" style="font-size:11px;padding:2px 8px;color:var(--error)" onclick="pvThesReject(${i})">❌ Rejeter</button>
@@ -1176,19 +1176,22 @@ async function renderPvThesaurusTab() {
         </tr>
         <tr id="pv-thes-confirm-row-${i}" hidden style="border-bottom:1px solid var(--border-light)">
           <td colspan="3" style="padding:8px;background:var(--bg-elevated)">
-            <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+            ${p.ambiguity ? `<div style="margin-bottom:8px;padding:6px 10px;background:var(--bg-elevated);border-left:3px solid var(--warn);border-radius:0 4px 4px 0;font-size:11px;color:var(--text-secondary);max-width:600px">⚠️ ${escapeHtml(p.ambiguity)}</div>` : ''}
+            <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
               <div>
                 <label style="display:block;font-size:10px;color:var(--text-muted);margin-bottom:2px">type_element *</label>
-                <input class="form-input" style="font-size:12px;padding:4px 8px;width:220px" id="pv-thes-te-${i}" value="${_pvGuessTypeElement(p.proposed)}">
+                <input class="form-input" style="font-size:12px;padding:4px 8px;width:220px" id="pv-thes-te-${i}" value="${escapeHtml(p.type_element || _pvGuessTypeElement(p.proposed))}">
               </div>
+              ${p.slot ? `
               <div>
-                <label style="display:block;font-size:10px;color:var(--text-muted);margin-bottom:2px">slot (optionnel)</label>
-                <input class="form-input" style="font-size:12px;padding:4px 8px;width:160px" id="pv-thes-slot-${i}" value="${_pvGuessSlotHint(p.proposed).slot}">
+                <label style="display:block;font-size:10px;color:var(--text-muted);margin-bottom:2px">slot</label>
+                <input class="form-input" style="font-size:12px;padding:4px 8px;width:220px;opacity:.7;cursor:default" id="pv-thes-slot-${i}" value="${escapeHtml(p.slot)}" readonly tabindex="-1">
               </div>
+              ${p.value !== undefined && p.value !== null ? `
               <div>
-                <label style="display:block;font-size:10px;color:var(--text-muted);margin-bottom:2px">value (optionnel)</label>
-                <input class="form-input" style="font-size:12px;padding:4px 8px;width:160px" id="pv-thes-val-${i}" value="${_pvGuessSlotHint(p.proposed).value}">
-              </div>
+                <label style="display:block;font-size:10px;color:var(--text-muted);margin-bottom:2px">value</label>
+                <input class="form-input" style="font-size:12px;padding:4px 8px;width:140px;opacity:.7;cursor:default" id="pv-thes-val-${i}" value="${escapeHtml(String(p.value))}" readonly tabindex="-1">
+              </div>` : ''}` : ''}
               <button class="btn btn-primary" style="font-size:11px;padding:4px 10px" onclick="pvThesConfirm(${i})" title="Confirmer pour ce projet uniquement — enregistré en Niveau 2 (project-scoped, workspace/${escapeHtml(currentProject?.entity||'entity')}/${escapeHtml(currentProject?.id||'projId')}.thesaurus.json)">🔑 Valider (projet)</button>
               <button class="btn btn-ghost" style="font-size:11px;padding:4px 10px;color:#A78BFA;border-color:#A78BFA" onclick="pvThesPromote(${i})" title="Confirmer pour TOUTE l'entity ${escapeHtml(currentProject?.entity||'')} — s'appliquera à tous les futurs imports sans restriction de projet">🏢 Promouvoir au niveau ${escapeHtml(currentProject?.entity||'entity')}</button>
               <button class="btn btn-ghost" style="font-size:11px;padding:4px 10px" onclick="pvThesToggleConfirm(${i})">Annuler</button>
@@ -1275,6 +1278,21 @@ function _pvGuessSlotHint(proposed) {
 function pvThesToggleConfirm(i) {
   const row = document.getElementById(`pv-thes-confirm-row-${i}`);
   if (row) row.hidden = !row.hidden;
+}
+
+// Met à jour dynamiquement la datalist des valeurs quand l'utilisateur
+// change le slot dans le formulaire de confirmation.
+function pvThesUpdateValDl(i, slotName) {
+  const dl = document.getElementById(`pv-thes-vals-dl-${i}`);
+  if (!dl) return;
+  const cacheKey = currentSandbox && currentProject
+    ? `${currentSandbox.id}/${currentProject.entity}/${currentProject.id}` : null;
+  const cached = cacheKey ? _pvThesaurusCache[cacheKey] : null;
+  const slotValues = cached?.resolvedSlotValues || [];
+  const matches = slotValues.filter(a => (a.slot || a.target) === slotName.trim());
+  dl.innerHTML = [...new Set(matches.map(a => String(a.value || '').trim()).filter(Boolean))]
+    .map(v => `<option value="${v.replace(/"/g, '&quot;')}">`)
+    .join('');
 }
 
 async function pvThesReject(i) {
@@ -1550,6 +1568,13 @@ async function _refreshThesaurusCache(sb, proj) {
 // possibilité de repasser en interactif via la case à cocher pour les cas
 // nécessitant une décision humaine argumentée (ambiguïtés réelles laissées
 // ⏭️ Pending par le mode autonome).
+//
+// WEB-025d bis (fix 2026-12-10) : le workaround serveur détectait uniquement
+// les edits sur thesaurus.org (format org-mode entity-level). Suite à
+// ENG-071/WEB-027, le protocole interactif édite désormais *.thesaurus.json
+// (project-scoped, Niveau 2) — les aliases confirmés restent au niveau projet,
+// jamais promus dans thesaurus.org. Le workaround a été étendu dans
+// terminal.js pour couvrir les deux formats (.thesaurus.json en priorité).
 function _getThesaurusAutonomousMode() {
   try {
     const v = localStorage.getItem('chorus-thesaurus-autonomous');
@@ -8152,6 +8177,223 @@ function _parseIndexOrgAgents(raw) {
     );
 }
 
+// ── Section Sources (corpus/sources/) — WEB-008 ──────────────────────────
+
+const CORPUS_TOOLS = {
+  '.pdf':  'chorus-pdf',
+  '.docx': 'chorus-word',
+  '.doc':  'chorus-word',
+  '.xlsx': 'chorus-excel',
+  '.csv':  'chorus-excel',
+  '.xml':  'chorus-xml',
+  '.md':   null,
+  '.txt':  null,
+};
+
+async function renderSbcSources(sbId) {
+  const countEl  = document.getElementById('sbc-sources-count');
+  const bannerEl = document.getElementById('sbc-sources-kb-banner');
+  const listEl   = document.getElementById('sbc-sources-list');
+  const badgeEl  = document.getElementById('sbc-sources-kb-badge');
+  if (!listEl) return;
+
+  listEl.innerHTML = '<span style="color:var(--text-muted);font-size:12px">Chargement…</span>';
+
+  // Détecter si KB amorcée (agent/chorus/*.org présents)
+  const sb = SANDBOXES.find(s => s.id === sbId);
+  const kbModeled = sb?.kbModeled || false;
+
+  // Bandeau d'état KB
+  if (bannerEl) {
+    if (kbModeled) {
+      bannerEl.style.background = 'rgba(16,185,129,.08)';
+      bannerEl.style.border = '1px solid rgba(16,185,129,.25)';
+      bannerEl.innerHTML = '<strong>🟢 KB initialisée</strong> — Ajouter une source est une opération sensible. Une analyse d\'impact sera proposée après conversion.';
+      if (badgeEl) badgeEl.textContent = '🟢';
+    } else {
+      bannerEl.style.background = 'rgba(100,116,139,.08)';
+      bannerEl.style.border = '1px solid rgba(100,116,139,.25)';
+      bannerEl.innerHTML = '<strong>⚪ KB non initialisée</strong> — Ajoutez vos sources, convertissez-les, puis lancez chorus-feed pour initialiser la KB (Mode A).';
+      if (badgeEl) badgeEl.textContent = '⚪';
+    }
+  }
+
+  // Charger la liste depuis le backend
+  let sources = [];
+  try {
+    const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/sources`);
+    if (r.ok) ({ sources } = await r.json());
+  } catch {}
+
+  if (countEl) countEl.textContent = sources.length ? `(${sources.length})` : '';
+
+  if (!sources.length) {
+    listEl.innerHTML = '<span style="color:var(--text-muted);font-size:12px">Aucun fichier source déposé.</span>';
+    return;
+  }
+
+  const statusLabel = { integrated: '✅ intégré', converted: '✅ converti', raw: '⏳ brut' };
+  const statusColor = { integrated: 'var(--green,#10b981)', converted: 'var(--accent,#38bdf8)', raw: 'var(--text-muted)' };
+
+  listEl.innerHTML = sources.map(src => {
+    const tool = CORPUS_TOOLS[src.ext] ?? null;
+    const isPassthrough = src.ext === '.md' || src.ext === '.txt';
+    const canConvert = src.status === 'raw' && (tool || isPassthrough);
+    const canAnalyze = src.status === 'converted' && kbModeled;
+
+    let actions = '';
+    if (canConvert && !isPassthrough && tool) {
+      actions = `<button class="btn btn-ghost btn-sm" style="font-size:12px"
+        onclick="sbcSourceConvert('${sbId}','${src.filename}','${tool}')">Convertir ▶</button>`;
+    } else if (canConvert && isPassthrough) {
+      actions = `<button class="btn btn-ghost btn-sm" style="font-size:12px"
+        onclick="sbcSourcePassthrough('${sbId}','${src.filename}')">Ajouter au corpus ▶</button>`;
+    }
+    if (canAnalyze) {
+      actions += `<button class="btn btn-ghost btn-sm" style="font-size:12px;color:var(--accent)"
+        onclick="sbcSourceAnalyze('${sbId}','${src.filename}')">🔬 Analyser l'impact</button>`;
+    }
+    if (src.status === 'raw' && !kbModeled && !canConvert) {
+      actions = `<span style="font-size:11px;color:var(--text-muted)">dépôt brut</span>`;
+    }
+
+    return `<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;
+      background:var(--surface-2,#1e293b);border-radius:6px;font-size:13px">
+      <span style="color:${statusColor[src.status]};min-width:88px;font-size:12px">${statusLabel[src.status]}</span>
+      <span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${src.filename}">📄 ${src.filename}</span>
+      ${src.mdFile ? `<span style="font-size:11px;color:var(--text-muted)">→ ${src.mdFile}</span>` : ''}
+      <div style="display:flex;gap:4px;flex-shrink:0">${actions}</div>
+    </div>`;
+  }).join('');
+
+  // Bouton global "Initialiser la KB" si KB vierge et au moins 1 fichier converti
+  if (!kbModeled && sources.some(s => s.status === 'converted')) {
+    listEl.insertAdjacentHTML('beforeend', `
+      <div style="margin-top:10px">
+        <button class="btn btn-primary btn-sm"
+          onclick="sbcLaunchFeedInit('${sbId}')">🚀 Initialiser la KB (chorus-feed)</button>
+      </div>`);
+  }
+}
+
+async function sbcSourceAdd(evt) {
+  if (!currentSandbox) return;
+  const files = evt.target.files;
+  if (!files.length) return;
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f);
+  try {
+    const r = await fetch(`${API}/api/sandboxes/${currentSandbox.id}/corpus/sources`, { method: 'POST', body: fd });
+    const d = await r.json();
+    if (d.ok) await renderSbcSources(currentSandbox.id);
+    else alert('Erreur upload : ' + d.error);
+  } catch (e) { alert('Erreur réseau : ' + e.message); }
+  evt.target.value = '';
+}
+
+function sbcSourceConvert(sbId, filename, tool) {
+  // WEB-038 fix: pass command as 3rd arg (autoCmd) — not as initialPrompt in
+  // the context object, which openLevelTerminal never reads for auto-execution.
+  const cmd = `${tool} ${sbId} corpus/sources/${filename}`;
+  openLevelTerminal('sandbox', { sbId }, cmd);
+}
+
+function sbcSourcePassthrough(sbId, filename) {
+  // Pour les .md/.txt : simple copie côté serveur — TODO endpoint dédié
+  alert(`Passthrough non encore implémenté pour ${filename} — copiez manuellement dans corpus/.`);
+}
+
+function sbcSourceAnalyze(sbId, filename) {
+  // WEB-038 fix: same fix as sbcSourceConvert
+  const cmd = `chorus-corpus-scoping ${sbId} --corpus ${filename}`;
+  openLevelTerminal('sandbox', { sbId }, cmd);
+}
+
+function sbcLaunchFeedInit(sbId) {
+  // WEB-038 fix: same fix
+  const cmd = `chorus-feed ${sbId} corpus/`;
+  openLevelTerminal('sandbox', { sbId }, cmd);
+}
+
+// ── Modal "Ajouter une source corpus" — WEB-008 ───────────────────────────
+
+function openAddSourceModal() {
+  document.getElementById('add-source-filename').textContent = 'Cliquez pour choisir un fichier…';
+  document.getElementById('add-source-file').value = '';
+  document.getElementById('add-source-slug').value = '';
+  document.getElementById('add-source-tool-name').textContent = '—';
+  document.getElementById('add-source-conv-yes').checked = true;
+  document.getElementById('add-source-error').textContent = '';
+  document.getElementById('add-source-modal-overlay').hidden = false;
+}
+
+function closeAddSourceModal() {
+  document.getElementById('add-source-modal-overlay').hidden = true;
+}
+
+function addSourceFileSelected(input) {
+  const file = input.files[0];
+  if (!file) return;
+
+  document.getElementById('add-source-filename').textContent = file.name;
+
+  // Slug automatique depuis le nom de fichier
+  const ext  = file.name.match(/\.[^.]+$/) ? file.name.match(/\.[^.]+$/)[0].toLowerCase() : '';
+  const base = file.name.slice(0, file.name.length - ext.length);
+  const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  document.getElementById('add-source-slug').value = slug;
+
+  // Pré-sélection du toggle selon l'extension
+  const tool = CORPUS_TOOLS[ext] ?? null;
+  const isPassthrough = ext === '.md' || ext === '.txt';
+  const canConvert = !!tool || isPassthrough;
+  document.getElementById('add-source-conv-yes').checked = canConvert;
+  document.getElementById('add-source-conv-no').checked  = !canConvert;
+  document.getElementById('add-source-tool-name').textContent =
+    tool ? tool : (isPassthrough ? 'passthrough (copie directe)' : 'aucun (dépôt brut uniquement)');
+  document.getElementById('add-source-conv-yes').disabled = !canConvert;
+}
+
+async function addSourceSubmit() {
+  if (!currentSandbox) return;
+  const fileInput = document.getElementById('add-source-file');
+  const file = fileInput.files[0];
+  const errEl = document.getElementById('add-source-error');
+  errEl.textContent = '';
+
+  if (!file) { errEl.textContent = 'Veuillez sélectionner un fichier.'; return; }
+
+  const convertYes = document.getElementById('add-source-conv-yes').checked;
+  const ext  = file.name.match(/\.[^.]+$/) ? file.name.match(/\.[^.]+$/)[0].toLowerCase() : '';
+  const tool = CORPUS_TOOLS[ext] ?? null;
+
+  const btn = document.getElementById('add-source-submit');
+  btn.disabled = true; btn.textContent = '⏳ Dépôt…';
+
+  const fd = new FormData();
+  fd.append('files', file);
+
+  try {
+    const r = await fetch(`${API}/api/sandboxes/${currentSandbox.id}/corpus/sources`, { method: 'POST', body: fd });
+    const d = await r.json();
+    if (!d.ok) { errEl.textContent = d.error || 'Erreur lors du dépôt.'; return; }
+
+    closeAddSourceModal();
+    await renderSbcSources(currentSandbox.id);
+
+    // Chemin B : lancer la conversion immédiatement si toggle Oui
+    if (convertYes && tool) {
+      sbcSourceConvert(currentSandbox.id, d.files[0].filename, tool);
+    } else if (convertYes && (ext === '.md' || ext === '.txt')) {
+      sbcSourcePassthrough(currentSandbox.id, d.files[0].filename);
+    }
+  } catch (e) {
+    errEl.textContent = 'Erreur réseau : ' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Déposer';
+  }
+}
+
 async function openSandboxCorpus() {
   if (!currentSandbox) return;
   const sb = currentSandbox;
@@ -8167,6 +8409,7 @@ async function openSandboxCorpus() {
   document.getElementById('sbc-agents-list').innerHTML = 'Chargement…';
   switchSbcTab('corpus');
   document.getElementById('sb-corpus-overlay').hidden = false;
+  renderSbcSources(sb.id);  // Section Sources (corpus/sources/) — WEB-008
 
   let data = null;
   try {
@@ -9124,19 +9367,96 @@ function startImport() {
     });
 }
 
+// Suggère le prochain préfixe NN- si les sandboxes existants suivent cette convention.
+// Ex : sandboxes 01-PMR, 02-construction, 04-erp → retourne '05-'
+// Retourne '' si aucun sandbox ne suit le pattern.
+function suggestNextSbPrefix() {
+  const nums = SANDBOXES
+    .map(sb => { const m = sb.id.match(/^(\d+)-/); return m ? parseInt(m[1], 10) : null; })
+    .filter(n => n !== null);
+  if (!nums.length) return '';
+  const next = Math.max(...nums) + 1;
+  return String(next).padStart(2, '0') + '-';
+}
+
 function openNewSandboxModal() {
-  document.getElementById('newsb-name').value = '';
+  const prefix = suggestNextSbPrefix();
+  const nameEl = document.getElementById('newsb-name');
+  nameEl.value = prefix;
   document.getElementById('newsb-standard').value = '';
   document.getElementById('newsb-ctx-name').value = '';
   document.getElementById('newsb-icon').value = '📋';
   document.getElementById('newsb-model').value = 'opus';
   document.getElementById('newsb-entity-path-preview').textContent = '';
+  document.getElementById('newsb-error').textContent = '';
   document.getElementById('newsb-modal-overlay').hidden = false;
-  document.getElementById('newsb-name').focus();
+  // Positionner le curseur après le préfixe suggéré
+  nameEl.focus();
+  nameEl.setSelectionRange(prefix.length, prefix.length);
 }
 
 function closeNewSbModal() {
   document.getElementById('newsb-modal-overlay').hidden = true;
+}
+
+// ── Bannière post-création : proposition d'ajout de sources corpus ────────
+// Appelée juste après selectSandbox() lors d'une création de sandbox.
+// Affiche un callout dans la vue sandbox invitant à déposer des fichiers sources.
+function openCorpusUploadPrompt(sbId) {
+  // La bannière est injectée dans #sb-corpus-upload-prompt (voir HTML sandbox view)
+  const el = document.getElementById('sb-corpus-upload-prompt');
+  if (!el) return;
+  el.hidden = false;
+  el.innerHTML = `
+    <div class="corpus-upload-banner" style="
+      display:flex;align-items:flex-start;gap:12px;padding:14px 16px;
+      background:var(--surface-2,#1e293b);border:1px solid var(--border,#334155);
+      border-radius:8px;margin-bottom:16px">
+      <span style="font-size:22px;line-height:1">📂</span>
+      <div style="flex:1">
+        <div style="font-weight:600;margin-bottom:4px">Sandbox créé — ajoutez vos documents sources</div>
+        <div style="font-size:13px;color:var(--text-muted)">
+          Déposez vos fichiers PDF, DOCX, XLSX… dans <code>corpus/sources/</code>
+          pour alimenter le pipeline chorus-feed.
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+          <label class="btn btn-primary btn-sm" style="cursor:pointer">
+            📤 Ajouter des fichiers
+            <input type="file" multiple accept=".pdf,.docx,.xlsx,.csv,.xml,.md,.txt"
+              style="display:none" onchange="corpusPromptUpload(event,'${sbId}')">
+          </label>
+          <button class="btn btn-ghost btn-sm" onclick="
+            document.getElementById('sb-corpus-upload-prompt').hidden=true">
+            Plus tard ×
+          </button>
+        </div>
+        <div id="corpus-prompt-status" style="font-size:12px;margin-top:8px;color:var(--text-muted)"></div>
+      </div>
+    </div>`;
+}
+
+async function corpusPromptUpload(evt, sbId) {
+  const files = evt.target.files;
+  if (!files || !files.length) return;
+  const statusEl = document.getElementById('corpus-prompt-status');
+  if (statusEl) statusEl.textContent = `⏳ Envoi de ${files.length} fichier(s)…`;
+
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f);
+
+  try {
+    const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/sources`, { method: 'POST', body: fd });
+    const d = await r.json();
+    if (d.ok) {
+      if (statusEl) statusEl.textContent = `✅ ${d.files.length} fichier(s) déposé(s) dans corpus/sources/`;
+      // Masquer la bannière après 3s
+      setTimeout(() => { const el = document.getElementById('sb-corpus-upload-prompt'); if (el) el.hidden = true; }, 3000);
+    } else {
+      if (statusEl) statusEl.textContent = `❌ ${d.error}`;
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `❌ Erreur réseau : ${err.message}`;
+  }
 }
 
 // ── Terminal ECA : scroll listener (bouton "Aller en bas") + Ctrl+F global ──
@@ -9176,55 +9496,64 @@ function closeNewSbModal() {
   else setup();
 })();
 
-function createSandbox() {
-  const name     = document.getElementById('newsb-name').value.trim();
-  const standard = document.getElementById('newsb-standard').value.trim();
-  const icon     = document.getElementById('newsb-icon').value;
-  const entityName  = document.getElementById('newsb-ctx-name').value.trim();
-  const model    = document.getElementById('newsb-model').value;
+async function createSandbox() {
+  const name       = document.getElementById('newsb-name').value.trim();
+  const standard   = document.getElementById('newsb-standard').value.trim();
+  const icon       = document.getElementById('newsb-icon').value;
+  const entityName = document.getElementById('newsb-ctx-name').value.trim();
+  const model      = document.getElementById('newsb-model').value;
+  const errEl      = document.getElementById('newsb-error');
 
-  if (!name) { document.getElementById('newsb-name').focus(); return; }
+  errEl.textContent = '';
+  if (!name)       { document.getElementById('newsb-name').focus(); return; }
   if (!entityName) { document.getElementById('newsb-ctx-name').focus(); return; }
 
-  // Generate IDs
-  const sbId = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 16)
-               + '-' + Math.random().toString(36).slice(2, 5);
-  // Aucun niveau 'default' : l'entity est obligatoire et dérivée du nom saisi.
-  const entityId   = entityName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  const ctxPath = 'workspace/' + entityId;
-  const entityLabel = entityName;
+  // Spinner pendant la création
+  const btn = document.getElementById('newsb-submit');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Création…'; }
 
-  // Choose a color based on icon
-  const iconColors = { '🔐': '#3B82F6', '📜': '#8B5CF6', '🏗️': '#F59E0B', '♿': '#10B981',
-                        '🏥': '#EC4899', '☁️': '#06B6D4', '⚖️': '#6366F1', '🌍': '#22C55E', '📋': '#64748B' };
+  try {
+    const res  = await fetch(`${API}/api/sandboxes`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ name, standard, icon, entityName, model }),
+    });
+    const data = await res.json();
 
-  // Register in SANDBOXES
-  const sb = {
-    id: sbId, name, icon,
-    color: iconColors[icon] || '#64748B',
-    desc: standard || 'Nouveau sandbox',
-    standard: standard || '—',
-    model,
-    projects_total: 0, projects_imported: 0, runs: 0, last_run: null,
-  };
-  SANDBOXES.push(sb);
+    if (!data.ok) {
+      errEl.textContent = data.error || 'Erreur lors de la création du sandbox.';
+      return;
+    }
 
-  // Register entities and projects (empty)
-  ENTITIES[sbId] = [{ id: entityId, label: entityLabel, path: ctxPath }];
-  PROJECTS[sbId] = [];
-
-  closeNewSbModal();
-
-  // Re-render sidebar + global page, then select the new sandbox
-  renderSidebar();
-  renderGlobalDashboard();
-  selectSandbox(sbId);
+    closeNewSbModal();
+    // Re-scan complet depuis le filesystem — le sandbox persiste désormais sur disque
+    await refreshSandboxReports(data.sandbox.id);
+    if (!SANDBOXES.find(s => s.id === data.sandbox.id)) {
+      // Fallback : re-scan global si le sandbox n'est pas encore dans la liste
+      try {
+        const r2 = await fetch(`${API}/api/scan`);
+        const { sandboxes } = await r2.json();
+        sandboxes.forEach(sb => {
+          const entry = buildSandboxEntry(sb, SANDBOXES.length);
+          if (!SANDBOXES.find(s => s.id === sb.id)) SANDBOXES.push(entry.sandbox);
+          ENTITIES[sb.id] = entry.entities;
+          PROJECTS[sb.id] = entry.projects;
+        });
+        renderSidebar();
+        renderGlobalDashboard();
+      } catch {}
+    }
+    selectSandbox(data.sandbox.id);
+    // Proposer d'ajouter des fichiers sources au corpus (WEB-008)
+    openCorpusUploadPrompt(data.sandbox.id);
+  } catch (err) {
+    errEl.textContent = 'Erreur réseau : ' + err.message;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Créer le sandbox'; }
+  }
 }
 
 // ─── NEW ENTITY MODAL ──────────────────────────────────────────
-// Unlike createSandbox() above (still fully client-side/in-memory —
-// out of scope here), entity creation is wired to a real backend route:
-// POST /api/sandboxes/:sbId/entities materialises workspace/<entity>/
 // Close modal on overlay click
 document.getElementById('modal-overlay').addEventListener('click', function(e) {
   if (e.target === this) closeModal();
