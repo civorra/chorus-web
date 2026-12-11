@@ -631,60 +631,58 @@ router.post('/sandboxes/:sbId/terminal', (req, res) => {
         // risque de fermeture prématurée sur un edit_file non lié.
         if (kind === 'thesaurus-assistant'
             && toolInfo.name === 'edit_file'
-            && toolInfo.path && toolInfo.path.includes('thesaurus.org')) {
+            && toolInfo.path
+            && (toolInfo.path.includes('thesaurus.org') || toolInfo.path.endsWith('.thesaurus.json'))) {
           try {
-            const thesContent = fs.readFileSync(toolInfo.path, 'utf8');
-            const lines = thesContent.split('\n');
-            // Trouver la section * Pending
-            let inPending = false, hasDataRows = false;
-            for (const line of lines) {
-              if (/^\*\s+Pending/i.test(line.trim()))  { inPending = true; continue; }
-              if (/^\*\s+/.test(line.trim()) && inPending) break; // section suivante
-              if (!inPending) continue;
-              const t = line.trim();
-              if (!t.startsWith('|')) continue;
-              if (/^\|[-+\s|]+\|?$/.test(t)) continue; // ligne séparatrice
-              const cols = t.split('|').slice(1, -1).map(c => c.trim());
-              if (cols[0] === 'Project term') continue; // header
-              if (cols[0]) { hasDataRows = true; break; }
-            }
-            // Compter les termes restants dans Pending
-            let remainingPending = 0;
-            { let _ip = false;
-              for (const _l of lines) {
-                const _t = _l.trim();
-                if (/^\*\s+Pending/i.test(_t))  { _ip = true; continue; }
-                if (/^\*\s+/.test(_t) && _ip) break;
-                if (!_ip || !_t.startsWith('|')) continue;
-                if (/^\|[-+\s|]+\|?$/.test(_t)) continue;
-                const _c = _t.split('|').slice(1,-1).map(s=>s.trim());
-                if (_c[0] && _c[0] !== 'Project term') remainingPending++;
+            const isJsonFormat = toolInfo.path.endsWith('.thesaurus.json');
+            let remainingPending = 0, hasDataRows = false, hasConfirmedAliases = false;
+
+            if (isJsonFormat) {
+              // WEB-025d — Format project-scoped (*.thesaurus.json, ENG-071/WEB-027).
+              // Les aliases confirmés restent au niveau projet — jamais promus dans
+              // thesaurus.org (entity-level) depuis ce workaround.
+              const thesJson = JSON.parse(fs.readFileSync(toolInfo.path, 'utf8'));
+              remainingPending = (thesJson.pending || []).length;
+              hasDataRows      = remainingPending > 0;
+              // Détecter un alias confirmé via chorus-web dans aliases_type_element
+              // ou aliases_slot_values (confidence = "✅ confirmed (validated via chorus-web …)")
+              const allAliases = [
+                ...(thesJson.aliases_type_element || []),
+                ...(thesJson.aliases_slot_values  || []),
+              ];
+              hasConfirmedAliases = allAliases.some(a =>
+                typeof a.confidence === 'string' && /validated via chorus-web/i.test(a.confidence)
+              );
+            } else {
+              // Format entity-level legacy (thesaurus.org — org-mode).
+              const thesContent = fs.readFileSync(toolInfo.path, 'utf8');
+              const lines = thesContent.split('\n');
+              // Trouver la section * Pending
+              let inPending = false;
+              for (const line of lines) {
+                if (/^\*\s+Pending/i.test(line.trim()))  { inPending = true; continue; }
+                if (/^\*\s+/.test(line.trim()) && inPending) break; // section suivante
+                if (!inPending) continue;
+                const t = line.trim();
+                if (!t.startsWith('|')) continue;
+                if (/^\|[-+\s|]+\|?$/.test(t)) continue; // ligne séparatrice
+                const cols = t.split('|').slice(1, -1).map(c => c.trim());
+                if (cols[0] === 'Project term') continue; // header
+                if (cols[0]) { hasDataRows = true; break; }
               }
-            }
-
-            // Fix (sur-déclenchement fermeture/relance) — ne traiter ce
-            // edit_file comme "fin de cycle de décision" que si le nombre de
-            // Pending a réellement diminué depuis le dernier edit_file vu
-            // dans cette session. Sans cette garde, un ECA qui appellerait
-            // eca__edit_file plusieurs fois pour la même décision (relecture,
-            // édition en 2 étapes — hors protocole strict demandé mais non
-            // garanti côté LLM) déclenchait une fermeture/relance de terminal
-            // par appel, créant plusieurs terminaux pour un seul terme réellement
-            // traité (constaté empiriquement : nombre de terminaux > nombre de
-            // termes Pending initiaux). lastKnownPendingCount reste à null tant
-            // qu'aucun edit_file n'a encore été vu — le tout premier passe
-            // toujours (pas de base de comparaison).
-            const isGenuineProgress = lastKnownPendingCount === null
-              || remainingPending < lastKnownPendingCount;
-            lastKnownPendingCount = remainingPending;
-
-            if (!isGenuineProgress) {
-              _dbg(`WEB-025d: edit_file sans diminution de Pending (${remainingPending}) — ignoré (pas de fermeture/relance)`);
-            } else if (!hasDataRows) {
-              // Pending vide → vérifier si au moins un alias a été confirmé
-              // manuellement ("validated via chorus-web") — si oui, re-import
-              // nécessaire ; si non (tout rejeté/hors-périmètre), pas de re-import.
-              let hasConfirmedAliases = false;
+              // Compter les termes restants dans Pending
+              { let _ip = false;
+                for (const _l of lines) {
+                  const _t = _l.trim();
+                  if (/^\*\s+Pending/i.test(_t))  { _ip = true; continue; }
+                  if (/^\*\s+/.test(_t) && _ip) break;
+                  if (!_ip || !_t.startsWith('|')) continue;
+                  if (/^\|[-+\s|]+\|?$/.test(_t)) continue;
+                  const _c = _t.split('|').slice(1,-1).map(s=>s.trim());
+                  if (_c[0] && _c[0] !== 'Project term') remainingPending++;
+                }
+              }
+              // Détecter un alias confirmé via chorus-web dans les sections Aliases
               { let _ia = false;
                 for (const _l of lines) {
                   const _t = _l.trim();
@@ -695,6 +693,20 @@ router.post('/sandboxes/:sbId/terminal', (req, res) => {
                   if (/validated via chorus-web/i.test(_t)) { hasConfirmedAliases = true; break; }
                 }
               }
+            }
+
+            // Fix (sur-déclenchement fermeture/relance) — ne traiter ce
+            // edit_file comme "fin de cycle de décision" que si le nombre de
+            // Pending a réellement diminué depuis le dernier edit_file vu
+            // dans cette session.
+            const isGenuineProgress = lastKnownPendingCount === null
+              || remainingPending < lastKnownPendingCount;
+            lastKnownPendingCount = remainingPending;
+
+            if (!isGenuineProgress) {
+              _dbg(`WEB-025d: edit_file sans diminution de Pending (${remainingPending}) — ignoré (pas de fermeture/relance)`);
+            } else if (!hasDataRows) {
+              // Pending vide → si aliases confirmés, re-import nécessaire
               _dbg(`WEB-025d: Pending vide, hasConfirmedAliases=${hasConfirmedAliases} → close in 3s`);
               sseSend(res, 'thesaurus-status', { complete: true, remaining: 0, hasConfirmedAliases });
               postRespondPending = false;
@@ -704,15 +716,22 @@ router.post('/sandboxes/:sbId/terminal', (req, res) => {
                 if (!finished && !waitingForUserInput) { clearTimeout(timeoutHandle); finish(); }
               }, 3000);
             } else {
-              // Termes restants → signaler le restart au frontend, fermer dans 2s
-              _dbg(`WEB-025d: ${remainingPending} Pending restant(s) → thesaurus-restart`);
+              // Termes restants → signaler le restart au frontend.
+              // Délai 6s (au lieu de 2s) pour absorber les éditions atomiques
+              // en 2 temps d'ECA (add to aliases + remove from pending dans deux
+              // eca__edit_file séparés) : chaque nouvel edit_file réinitialise
+              // ce timer via clearTimeout, garantissant que le restart ne se
+              // déclenche qu'une fois ECA silencieux depuis 6s. Sans cette
+              // garde, le restart prématuré laissait la term dans les deux
+              // sections (aliases + pending) → doublon résiduel session suivante.
+              _dbg(`WEB-025d: ${remainingPending} Pending restant(s) → thesaurus-restart dans 6s`);
               sseSend(res, 'thesaurus-restart', { remaining: remainingPending });
               postRespondPending = false;
               if (deferredDoneHandle) clearTimeout(deferredDoneHandle);
               deferredDoneHandle = setTimeout(() => {
                 deferredDoneHandle = null;
                 if (!finished) { clearTimeout(timeoutHandle); finish(); }
-              }, 2000);
+              }, 6000);
             }
           } catch (e) { _dbg('WEB-025d: erreur lecture thésaurus', e.message); }
         }

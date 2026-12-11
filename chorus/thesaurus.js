@@ -442,6 +442,13 @@ function scanSandboxThesaurus(sbPath) {
             sourceImport:    p.source_import || null,
             scope:           null,
             sourceBasename:  p.source_import ? res2(p.source_import) : null,
+            // ENG-071 / JSON Niveau 2 : champs structurés du pending JSON
+            // passés tels quels pour pré-remplir le formulaire Confirmer
+            // dans l'onglet Thésaurus (type_element, slot, value, ambiguity).
+            type_element:    p.type_element    || null,
+            slot:            p.slot            || null,
+            value:           p.value !== undefined && p.value !== null ? p.value : null,
+            ambiguity:       p.ambiguity       || null,
           })),
           outOfScope: _asArray(data.out_of_scope, 'out_of_scope', projId).map(a => ({ term: a.term, reason: a.reason || '' })),
         });

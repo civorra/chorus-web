@@ -2,19 +2,30 @@
  * server/routes/scan.js — Scan sandboxes + corpus KB
  *
  *   GET  /api/scan                                    → scan global
+ *   POST /api/sandboxes                               → crée un nouveau sandbox
  *   GET  /api/sandboxes/:sbId                         → scan sandbox individuel
  *   GET  /api/sandboxes/:sbId/corpus                  → corpus + modélisation KB
  *   GET  /api/sandboxes/:sbId/agents/:slug/org        → contenu brut agent/<slug>.org
  *   GET  /api/sandboxes/:sbId/rules/:slug/:filename   → contenu brut rules/<slug>/<filename>.yml
+ *   GET  /api/sandboxes/:sbId/corpus/sources          → liste corpus/sources/ avec statut conversion
+ *   POST /api/sandboxes/:sbId/corpus/sources          → dépôt brut d'un fichier dans corpus/sources/
  *   POST /api/sandboxes/:sbId/entities                → crée une nouvelle entity
  *                                                        (workspace/<entity>/{sources,reports})
  */
 'use strict';
 
-const fs   = require('fs');
-const path = require('path');
+const fs      = require('fs');
+const path    = require('path');
+const os      = require('os');
+const multer  = require('multer');
 const { Router } = require('express');
-const chorus = require('../../chorus');
+const chorus  = require('../../chorus');
+
+// Multer pour l'upload brut dans corpus/sources/
+const corpusUpload = multer({
+  dest: path.join(os.tmpdir(), 'chorus-corpus-uploads'),
+  limits: { fileSize: 200 * 1024 * 1024 },  // 200 MB max
+});
 
 const router = Router();
 
@@ -264,6 +275,195 @@ router.post('/sandboxes/:sbId/entities', (req, res) => {
     fs.mkdirSync(path.join(entityPath, 'reports'), { recursive: true });
 
     res.json({ ok: true, entity: { id: entityId, label, path: `workspace/${entityId}` } });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ── POST /sandboxes ───────────────────────────────────────────────────────
+//
+// Crée un nouveau sandbox sur le filesystem :
+//   <sbId>/
+//     corpus/sources/   ← documents sources bruts (PDF, DOCX, XLSX…)
+//     reports/          ← rapports globaux (run-reports, explain, synthese)
+//     workspace/        ← entities (chacune avec sources/ + reports/)
+//     config.json       ← métadonnées (name, standard, icon, model, created)
+// Puis crée la première entity obligatoire (via la même logique que POST /entities).
+//
+// Body : { name, standard, icon, model, entityName }
+// Returns : { ok, sandbox: { id, name, … }, entity: { id, label, path } }
+router.post('/sandboxes', (req, res) => {
+  try {
+    const { name, standard, icon, model, entityName } = req.body || {};
+    if (!name || !name.trim())
+      return res.status(400).json({ ok: false, error: 'Nom du sandbox manquant' });
+    if (!entityName || !entityName.trim())
+      return res.status(400).json({ ok: false, error: 'Nom de la première entity manquant' });
+
+    // ID stable et déterministe — slug du nom, sans suffixe aléatoire
+    const sbId = name.trim().toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48);
+    if (!sbId)
+      return res.status(400).json({ ok: false, error: 'Ce nom ne produit aucun identifiant valide.' });
+
+    let sbPath;
+    try { sbPath = path.join(chorus.SANDBOXES_DIR(), sbId); }
+    catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+
+    if (fs.existsSync(sbPath))
+      return res.status(409).json({ ok: false, error: `Un sandbox nommé "${sbId}" existe déjà.` });
+
+    // Créer la structure de dossiers du sandbox
+    fs.mkdirSync(path.join(sbPath, 'corpus', 'sources'), { recursive: true });
+    fs.mkdirSync(path.join(sbPath, 'reports'),            { recursive: true });
+    fs.mkdirSync(path.join(sbPath, 'workspace'),          { recursive: true });
+
+    // Écrire config.json
+    const cfg = {
+      name:     name.trim(),
+      standard: (standard || '').trim(),
+      icon:     icon || '📋',
+      model:    model || 'opus',
+      created:  new Date().toISOString(),
+    };
+    fs.writeFileSync(path.join(sbPath, 'config.json'), JSON.stringify(cfg, null, 2));
+
+    // Créer la première entity
+    const entityId = entityName.trim().toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (!entityId)
+      return res.status(400).json({ ok: false, error: 'Ce nom d\'entity ne produit aucun identifiant valide.' });
+
+    const entityPath = path.join(sbPath, 'workspace', entityId);
+    fs.mkdirSync(path.join(entityPath, 'sources'), { recursive: true });
+    fs.mkdirSync(path.join(entityPath, 'reports'), { recursive: true });
+
+    res.json({
+      ok: true,
+      sandbox: { id: sbId, name: cfg.name, standard: cfg.standard, icon: cfg.icon, model: cfg.model, path: sbPath },
+      entity:  { id: entityId, label: entityName.trim(), path: `workspace/${entityId}` },
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ── GET /sandboxes/:sbId/corpus/sources ──────────────────────────────────
+//
+// Liste les fichiers de corpus/sources/ avec leur statut de conversion :
+//   ✅ intégré  — un .md correspondant existe dans corpus/ ET est dans CORPUS-LOG.md avec mode 'converti'
+//   ✅ converti — un .md correspondant existe dans corpus/ (converti mais pas encore enrichi dans KB)
+//   ⏳ brut     — aucun .md correspondant dans corpus/
+//
+// Returns : { ok, sources: [{ filename, slug, ext, status, mdFile, addedAt }] }
+router.get('/sandboxes/:sbId/corpus/sources', (req, res) => {
+  try {
+    const { sbId } = req.params;
+    let sbPath;
+    try { sbPath = path.join(chorus.SANDBOXES_DIR(), sbId); }
+    catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+
+    if (!fs.existsSync(sbPath))
+      return res.status(404).json({ ok: false, error: `Sandbox introuvable : ${sbId}` });
+
+    const sourcesDir = path.join(sbPath, 'corpus', 'sources');
+    const corpusDir  = path.join(sbPath, 'corpus');
+
+    if (!fs.existsSync(sourcesDir))
+      return res.json({ ok: true, sources: [] });
+
+    // Lire CORPUS-LOG.md pour connaître les fichiers déjà intégrés via chorus-feed
+    const logPath = path.join(sbPath, 'corpus', 'CORPUS-LOG.md');
+    const integratedSlugs = new Set();
+    if (fs.existsSync(logPath)) {
+      const lines = fs.readFileSync(logPath, 'utf8').split('\n');
+      for (const line of lines) {
+        // Lignes de tableau : | date | slug | type | mode |
+        const m = line.match(/^\|\s*[\d-]+\s*\|\s*([^|]+?)\s*\|\s*[^|]+\s*\|\s*([^|]+?)\s*\|/);
+        if (m && m[2] && /enrich|intégr/i.test(m[2])) integratedSlugs.add(m[1].trim());
+      }
+    }
+
+    // Lister les .md dans corpus/ (hors sources/)
+    const corpusMds = new Set();
+    if (fs.existsSync(corpusDir)) {
+      for (const f of fs.readdirSync(corpusDir)) {
+        if (f.endsWith('.md')) corpusMds.add(f);
+      }
+    }
+
+    const rawFiles = fs.readdirSync(sourcesDir)
+      .filter(f => !f.startsWith('.'));
+
+    const sources = rawFiles.map(filename => {
+      const ext  = path.extname(filename).toLowerCase();
+      const base = path.basename(filename, ext);
+      const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+      // Chercher un .md correspondant dans corpus/ (préfixe NNN- ignoré)
+      const mdFile = [...corpusMds].find(m => {
+        const mBase = path.basename(m, '.md').replace(/^\d+-/, '');
+        return mBase === slug || mBase === base.toLowerCase();
+      }) || null;
+
+      let status = 'raw';          // ⏳ brut
+      if (mdFile && integratedSlugs.has(slug)) status = 'integrated';  // ✅ intégré
+      else if (mdFile)                          status = 'converted';   // ✅ converti
+
+      let addedAt = null;
+      try { addedAt = fs.statSync(path.join(sourcesDir, filename)).mtime.toISOString(); } catch {}
+
+      return { filename, slug, ext, status, mdFile, addedAt };
+    });
+
+    // Tri : intégrés en premier, puis convertis, puis bruts, par date desc
+    const order = { integrated: 0, converted: 1, raw: 2 };
+    sources.sort((a, b) => order[a.status] - order[b.status] || (b.addedAt || '').localeCompare(a.addedAt || ''));
+
+    res.json({ ok: true, sources });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ── POST /sandboxes/:sbId/corpus/sources ─────────────────────────────────
+//
+// Dépôt brut d'un ou plusieurs fichiers dans corpus/sources/.
+// Pas de conversion — l'opérateur déclenche la conversion explicitement
+// depuis la section Sources (via terminal ECA) ou lors de l'ajout (toggle Oui).
+//
+// Body : multipart/form-data, champ 'files' (N fichiers)
+// Returns : { ok, files: [{ filename, size, path }] }
+router.post('/sandboxes/:sbId/corpus/sources', corpusUpload.array('files', 20), (req, res) => {
+  try {
+    const { sbId } = req.params;
+    let sbPath;
+    try { sbPath = path.join(chorus.SANDBOXES_DIR(), sbId); }
+    catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+
+    if (!fs.existsSync(sbPath))
+      return res.status(404).json({ ok: false, error: `Sandbox introuvable : ${sbId}` });
+
+    const sourcesDir = path.join(sbPath, 'corpus', 'sources');
+    fs.mkdirSync(sourcesDir, { recursive: true });
+
+    if (!req.files || req.files.length === 0)
+      return res.status(400).json({ ok: false, error: 'Aucun fichier reçu.' });
+
+    const saved = [];
+    for (const file of req.files) {
+      // Conserver le nom original (sanitisé) — pas de renommage NNN- ici,
+      // la numérotation se fait lors de la conversion dans corpus/
+      const safeName = file.originalname.replace(/[^a-zA-Z0-9._\-()[\] ]/g, '_');
+      const dest = path.join(sourcesDir, safeName);
+      fs.copyFileSync(file.path, dest);
+      try { fs.unlinkSync(file.path); } catch {}
+      saved.push({ filename: safeName, size: file.size, path: `corpus/sources/${safeName}` });
+    }
+
+    res.json({ ok: true, files: saved });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
