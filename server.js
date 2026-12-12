@@ -47,6 +47,7 @@ const terminalRouter   = require('./server/routes/terminal');
 const reportsRouter    = require('./server/routes/reports');
 const auditPatchRouter = require('./server/routes/audit-patch');       // WEB-035
 const thesAssistRouter = require('./server/routes/thesaurus-assist');  // WEB-033
+const mcpProxyRouter   = require('./server/routes/mcp-proxy');         // WEB-042
 
 const app  = express();
 const PORT = parseInt(process.env.PORT || '3000');
@@ -70,6 +71,7 @@ app.use('/api',         scanRouter);
 app.use('/api',         thesaurusRouter);
 app.use('/api',         auditPatchRouter);  // WEB-035
 app.use('/api',         thesAssistRouter);  // WEB-033
+app.use('/api',         mcpProxyRouter);    // WEB-042
 app.use('/api',         projectsRouter);
 app.use('/api',         terminalRouter);
 app.use('/api',         reportsRouter);
