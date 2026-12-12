@@ -683,6 +683,381 @@ sub helper_complexe {
     assert.ok(withRules.length + withSlots.length > 0, 'aucun pitfall avec règle ou slot extrait');
   });
 
+  // ── mcp/tools/sandbox.js (WEB-039) ───────────────────────────────────
+  console.log('\n── mcp/tools/sandbox.js (WEB-039) ──────────────────────────');
+  const { parseSandboxIndex, parseCoverageReport, parseThesaurusStats,
+          findRuleFile, parseYamlRule } = require('../mcp/tools/sandbox');
+
+  // ── parseSandboxIndex ─────────────────────────────────────────────────
+  const indexOrgFixture = `#+TITLE: Index pipeline — test-sb
+* Pipeline
+  | Pos | Agent              | Statut   | KB org                      | Règles dir             |
+  |-----+--------------------+----------+-----------------------------+------------------------|
+  |   1 | agent-reaction-feu | ✅ init  | agent/chorus/agent-reaction-feu.org | rules/agent-reaction-feu/ |
+  |   2 | agent-acoustique   | ✅ init  | agent/chorus/agent-acoustique.org   | rules/agent-acoustique/ |
+
+* Namespace Perl
+  : TestSandbox::Agent::AgentReactionFeu::Helpers
+  : TestSandbox::Agent::AgentAcoustique::Helpers
+`;
+  const indexDir = path.join(sbPath, 'agent', 'chorus');
+  fs.mkdirSync(indexDir, { recursive: true });
+  const indexFile = path.join(indexDir, 'index.org');
+  fs.writeFileSync(indexFile, indexOrgFixture);
+
+  test('parseSandboxIndex : 2 agents, ordre pipeline', () => {
+    const r = parseSandboxIndex(indexFile);
+    assert.strictEqual(r.agent_count, 2);
+    assert.deepStrictEqual(r.agents, ['agent-reaction-feu', 'agent-acoustique']);
+    assert.strictEqual(r.pipeline_order[0].pos, 1);
+    assert.strictEqual(r.pipeline_order[1].slug, 'agent-acoustique');
+  });
+
+  test('parseSandboxIndex : namespaces Perl extraits', () => {
+    const r = parseSandboxIndex(indexFile);
+    assert.strictEqual(r.namespaces.length, 2);
+    assert.ok(r.namespaces[0].includes('AgentReactionFeu'));
+  });
+
+  const realIndex = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/agent/chorus/index.org';
+  test('parseSandboxIndex : sandbox réel 03-contruction-bois', () => {
+    if (!fs.existsSync(realIndex)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const r = parseSandboxIndex(realIndex);
+    assert.ok(r.agent_count >= 1, `expected ≥1 agent, got ${r.agent_count}`);
+    assert.strictEqual(r.agents.length, r.agent_count);
+  });
+
+  // ── parseCoverageReport ───────────────────────────────────────────────
+  const readmeFixture = `#+TITLE: README test
+* Coverage
+  # Deferred-C : 2
+  # Deferred-S : 15 — structurels confirmés
+  # Coverage estimée : ~67% (40/60 familles)
+  # Passe 3 SP : Non atteint (Deferred-C > 0)
+
+** ✅ Integrated — agent-reaction-feu (5 rules / 2 helpers)
+** ✅ Integrated — agent-acoustique (3 rules / 1 helpers)
+** ⏭ Deferred — agent-reaction-feu (3 sections)
+`;
+  const readmeFile = path.join(sbPath, 'README.org');
+  fs.writeFileSync(readmeFile, readmeFixture);
+
+  test('parseCoverageReport : compteurs extraits', () => {
+    const r = parseCoverageReport(readmeFile);
+    assert.strictEqual(r.deferred_c, 2);
+    assert.strictEqual(r.deferred_s, 15);
+    assert.strictEqual(r.deferred_total, 17);
+    assert.strictEqual(r.coverage_pct, 67);
+    assert.strictEqual(r.sp1, false);
+    assert.strictEqual(r.sp2, false);
+  });
+
+  test('parseCoverageReport : total_rules global', () => {
+    const r = parseCoverageReport(readmeFile);
+    assert.strictEqual(r.total_rules, 8); // 5+3
+  });
+
+  test('parseCoverageReport : total_rules filtré par agent', () => {
+    const r = parseCoverageReport(readmeFile, 'agent-reaction-feu');
+    assert.strictEqual(r.total_rules, 5);
+  });
+
+  test('parseCoverageReport : SP1 détecté dans notes', () => {
+    const withSP = readmeFixture + '\n* Notes\n  - ✅ **STABILITY POINT SP1 ATTEINT**\n';
+    const spFile = path.join(sbPath, 'README-sp.org');
+    fs.writeFileSync(spFile, withSP);
+    const r = parseCoverageReport(spFile);
+    assert.strictEqual(r.sp1, true);
+    fs.unlinkSync(spFile);
+  });
+
+  const realReadme = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/README.org';
+  test('parseCoverageReport : sandbox réel 03-contruction-bois', () => {
+    if (!fs.existsSync(realReadme)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const r = parseCoverageReport(realReadme);
+    assert.ok(r.deferred_s !== null, 'deferred_s doit être extrait');
+    assert.ok(r.coverage_pct !== null, 'coverage_pct doit être extrait');
+  });
+
+  // ── parseThesaurusStats ───────────────────────────────────────────────
+  test('parseThesaurusStats : fixture → pending=2, out_of_scope=0', () => {
+    // thesFile créé en setup avec thesaurusFixture (2 lignes Pending)
+    const r = parseThesaurusStats(thesFile);
+    assert.strictEqual(r.confirmed_type_element, 0, 'confirmed_type_element');
+    assert.strictEqual(r.pending_count, 2, 'pending_count');
+    assert.strictEqual(r.out_of_scope_count, 0, 'out_of_scope_count');
+  });
+
+  const realThes = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/workspace/KERNEACH/thesaurus.org';
+  test('parseThesaurusStats : sandbox réel KERNEACH', () => {
+    if (!fs.existsSync(realThes)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const r = parseThesaurusStats(realThes);
+    assert.ok(r.confirmed_total >= 0);
+    assert.ok(r.pending_count >= 0);
+  });
+
+  // ── findRuleFile + parseYamlRule ──────────────────────────────────────
+  const ruleContent = `##
+# REGLE: r01-test-rule
+# AGENT: TestAgent
+# OBJECTIF
+#   Test rule fixture for WEB-039
+#
+# ENTRÉES : type_element, largeur_m
+# SORTIES : verdict_test
+---
+REGLE: r01-test-rule
+CHERCHER:
+  attribut: type_element
+  filtre: eq 'batiment'
+CONDITION: |
+  do {
+    my $v = $f->get('largeur_m');
+    defined $v && $v >= 1.2;
+  }
+EFFET: |
+  $f->set('verdict_test', 'CONFORME');
+  $f->set('_rule_trace', 'R01');
+`;
+  const rulesDir = path.join(sbPath, 'rules', 'agent-test');
+  fs.mkdirSync(rulesDir, { recursive: true });
+  fs.writeFileSync(path.join(rulesDir, 'R01-test-rule.yml'), ruleContent);
+
+  test('findRuleFile : résolution par préfixe "R01"', () => {
+    const p = findRuleFile(sbPath, 'agent-test', 'R01');
+    assert.ok(p && p.endsWith('R01-test-rule.yml'), `inattendu : ${p}`);
+  });
+
+  test('findRuleFile : résolution par nom complet', () => {
+    const p = findRuleFile(sbPath, 'agent-test', 'R01-test-rule');
+    assert.ok(p && p.endsWith('R01-test-rule.yml'));
+  });
+
+  test('findRuleFile : agent inexistant → null', () => {
+    const p = findRuleFile(sbPath, 'agent-inexistant', 'R01');
+    assert.strictEqual(p, null);
+  });
+
+  test('parseYamlRule : blocs REGLE/CHERCHER/CONDITION/EFFET extraits', () => {
+    const { header_comment, blocks } = parseYamlRule(ruleContent);
+    assert.ok(header_comment.includes('REGLE: r01-test-rule'), 'header_comment');
+    assert.ok(blocks['REGLE'], 'bloc REGLE manquant');
+    assert.ok(blocks['CHERCHER'], 'bloc CHERCHER manquant');
+    assert.ok(blocks['CONDITION'], 'bloc CONDITION manquant');
+    assert.ok(blocks['EFFET'], 'bloc EFFET manquant');
+  });
+
+  // ── WEB-040 : yaml-meta tools ─────────────────────────────────────────
+  console.log('\n── WEB-040 : yaml-meta (4 tools écriture métadonnées) ───────');
+  const {
+    registerRuleTraceAddTool,
+    registerNonConformityMotifAddTool,
+    registerAuditBlockWriteTool,
+    registerReadmeCountersUpdateTool,
+  } = require('../mcp/tools/yaml-meta');
+
+  // Fixtures YAML rule sans _rule_trace ni non_conformity_motif
+  const rulesDir40 = path.join(sbPath, 'rules', 'agent-accessibilite');
+  fs.mkdirSync(rulesDir40, { recursive: true });
+  const ruleNoMeta = `##
+# REGLE: r03-largeur-passage
+# AGENT: TestAgent
+# OBJECTIF
+#   Test WEB-040
+# ENTRÉES : largeur_m
+# SORTIES : verdict_largeur
+---
+REGLE: r03-largeur-passage
+CHERCHER:
+  attribut: type_element
+  filtre: eq 'batiment'
+CONDITION: |
+  do {
+    my $v = $f->get('largeur_m');
+    defined $v && $v >= 0.9;
+  }
+EFFET: |
+  $f->set('verdict_largeur', 'CONFORME');
+`;
+  const rulePathNoMeta = path.join(rulesDir40, 'R03-largeur-passage.yml');
+  fs.writeFileSync(rulePathNoMeta, ruleNoMeta);
+
+  // Fixture README.org avec lignes compteurs
+  const readmeCntFixture = `#+TITLE: Test README
+#+SUBTITLE: WEB-040 test
+
+* Description
+  Sandbox test.
+
+** Coverage
+   # Deferred-C : 12
+   # Deferred-S : 3 — structurellement non-encodables
+   # Coverage estimée : ~72% (36/50 familles)
+   # Passe 2 SP : Non atteint
+`;
+  const readmeCntPath = path.join(sbPath, 'README.org');
+  fs.writeFileSync(readmeCntPath, readmeCntFixture);
+
+  // Fixture project-import JSON
+  const projDir40 = path.join(sbPath, 'workspace', 'batiment40');
+  fs.mkdirSync(projDir40, { recursive: true });
+  const projJson = { elements: [{ id: 'E01', type_element: 'batiment', largeur_m: 0.8 }] };
+  const projSlug = 'project-import-9876543210.json';
+  const projPath = path.join(projDir40, projSlug);
+  fs.writeFileSync(projPath, JSON.stringify(projJson, null, 2));
+
+  // Helper : simuler un appel tool directement (sans McpServer)
+  // en appelant l'implémentation interne via un mock srv minimal
+  function makeMockSrv() {
+    const handlers = {};
+    return {
+      tool(name, _desc, _schema, fn) { handlers[name] = fn; },
+      call(name, args) { return handlers[name](args); },
+    };
+  }
+
+  const srv40 = makeMockSrv();
+  registerRuleTraceAddTool(srv40);
+  registerNonConformityMotifAddTool(srv40);
+  registerAuditBlockWriteTool(srv40);
+  registerReadmeCountersUpdateTool(srv40);
+
+  // — chorus_rule_trace_add : cas normal ————————————————————————————
+  await testAsync('chorus_rule_trace_add : injection dans EFFET', async () => {
+    const res = await srv40.call('chorus_rule_trace_add', {
+      sandbox: SB_ID, agent: 'agent-accessibilite', rule_id: 'R03', value: 'R03',
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true, `ok false : ${JSON.stringify(body)}`);
+    assert.strictEqual(body.updated, true, 'updated doit être true');
+    const updated = fs.readFileSync(rulePathNoMeta, 'utf8');
+    assert.ok(updated.includes("$f->set('_rule_trace', 'R03');"), '_rule_trace absent du fichier mis à jour');
+  });
+
+  // — chorus_rule_trace_add : idempotent ————————————————————————————
+  await testAsync('chorus_rule_trace_add : already_present (idempotent)', async () => {
+    const res = await srv40.call('chorus_rule_trace_add', {
+      sandbox: SB_ID, agent: 'agent-accessibilite', rule_id: 'R03', value: 'R03',
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true, `ok false : ${JSON.stringify(body)}`);
+    assert.strictEqual(body.updated, false, 'updated doit être false');
+    assert.strictEqual(body.skipped_reason, 'already_present');
+  });
+
+  // — chorus_non_conformity_motif_add : cas normal ───────────────────
+  await testAsync('chorus_non_conformity_motif_add : injection dans EFFET', async () => {
+    const res = await srv40.call('chorus_non_conformity_motif_add', {
+      sandbox: SB_ID, agent: 'agent-accessibilite', rule_id: 'R03',
+      motif: 'Largeur de passage insuffisante',
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true, `ok false : ${JSON.stringify(body)}`);
+    assert.strictEqual(body.updated, true, 'updated doit être true');
+    const updated = fs.readFileSync(rulePathNoMeta, 'utf8');
+    assert.ok(
+      updated.includes("$f->set('non_conformity_motif', 'Largeur de passage insuffisante');"),
+      'non_conformity_motif absent'
+    );
+  });
+
+  // — chorus_non_conformity_motif_add : idempotent ──────────────────
+  await testAsync('chorus_non_conformity_motif_add : already_present (idempotent)', async () => {
+    const res = await srv40.call('chorus_non_conformity_motif_add', {
+      sandbox: SB_ID, agent: 'agent-accessibilite', rule_id: 'R03',
+      motif: 'Largeur de passage insuffisante',
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true);
+    assert.strictEqual(body.updated, false);
+    assert.strictEqual(body.skipped_reason, 'already_present');
+  });
+
+  // — chorus_audit_block_write : cas normal ─────────────────────────
+  await testAsync('chorus_audit_block_write : écriture bloc _audit + atomicité', async () => {
+    const auditBlock = {
+      run: true, timestamp: '2026-12-12T15:00:00Z',
+      comblables: 1, partiels: 0, absents: 0, mappings: 0,
+    };
+    const res = await srv40.call('chorus_audit_block_write', {
+      sandbox: SB_ID, entity: 'batiment40',
+      project_slug: '9876543210', audit_block: auditBlock,
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true, `ok false : ${JSON.stringify(body)}`);
+    assert.strictEqual(body.updated, true);
+    const data = JSON.parse(fs.readFileSync(projPath, 'utf8'));
+    assert.deepStrictEqual(data._audit, auditBlock);
+    // Vérifier qu'aucun fichier .mcp.tmp ne traîne (atomicité)
+    assert.ok(!fs.existsSync(projPath + '.mcp.tmp'), '.mcp.tmp présent après write');
+  });
+
+  // — chorus_readme_counters_update : cas normal ────────────────────
+  await testAsync('chorus_readme_counters_update : seules les lignes compteurs changent', async () => {
+    const res = await srv40.call('chorus_readme_counters_update', {
+      sandbox: SB_ID,
+      deferred_c: 5, deferred_s: 2, coverage_pct: 86,
+      passe_n: 2, sp_status: 'SP1 ATTEINT',
+      coverage_detail: '(43/50 familles)',
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true, `ok false : ${JSON.stringify(body)}`);
+    assert.strictEqual(body.updated, true);
+    assert.ok(body.counters_updated >= 4, `seulement ${body.counters_updated} ligne(s) patchée(s)`);
+    const updated = fs.readFileSync(readmeCntPath, 'utf8');
+    // Compteurs mis à jour
+    assert.ok(updated.includes('Deferred-C : 5'),       'Deferred-C non mis à jour');
+    assert.ok(updated.includes('Coverage estimée : ~86% (43/50 familles)'), 'Coverage non mis à jour');
+    assert.ok(updated.includes('Passe 2 SP : SP1 ATTEINT'), 'SP non mis à jour');
+    // Contenu non-compteur préservé
+    assert.ok(updated.includes('#+TITLE: Test README'), 'titre effacé — réécriture complète interdite');
+    assert.ok(updated.includes('Sandbox test.'),        'description effacée');
+  });
+
+  // — WIP lock bloque les 4 tools ───────────────────────────────────
+  test('WIP lock : chorus_rule_trace_add bloqué', () => {
+    const wipFile = path.join(sbPath, '.chorus-wip.md');
+    fs.writeFileSync(wipFile, '# WIP\nstatus: IN_PROGRESS\n');
+    try {
+      srv40.call('chorus_rule_trace_add', {
+        sandbox: SB_ID, agent: 'agent-accessibilite', rule_id: 'R03', value: 'R03',
+      }).then(res => {
+        const body = JSON.parse(res.content[0].text);
+        assert.strictEqual(body.error, 'WIP_LOCKED');
+      });
+    } finally {
+      fs.unlinkSync(wipFile);
+    }
+  });
+
+  // — Whitelist violation ───────────────────────────────────────────
+  test('checkWhitelist : rules/<agent>/*.yml accepté', () => {
+    const { checkWhitelist } = require('../mcp/guards');
+    // Ne doit pas lever d'exception
+    checkWhitelist('rules/agent-reaction-feu/R01-test.yml');
+  });
+
+  test('checkWhitelist : README.org accepté', () => {
+    const { checkWhitelist } = require('../mcp/guards');
+    checkWhitelist('README.org');
+  });
+
+  test('checkWhitelist : agent/chorus/agent.org refusé (KB core)', () => {
+    const { checkWhitelist } = require('../mcp/guards');
+    assert.throws(
+      () => checkWhitelist('agent/chorus/agent-pmr.org'),
+      (err) => err.code === 'WHITELIST_VIOLATION'
+    );
+  });
+
+  test('checkWhitelist : Helpers.pm refusé (KB core)', () => {
+    const { checkWhitelist } = require('../mcp/guards');
+    assert.throws(
+      () => checkWhitelist('Helpers.pm'),
+      (err) => err.code === 'WHITELIST_VIOLATION'
+    );
+  });
+
   // ── Résumé ───────────────────────────────────────────────────────────
   teardown();
   console.log(`\n${'─'.repeat(55)}`);

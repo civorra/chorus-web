@@ -14,19 +14,22 @@ const path = require('path');
 
 const SANDBOXES_DIR = () => process.env.SANDBOXES || '/chorus/engine/sandboxes';
 
-// ── Liste blanche MVP ─────────────────────────────────────────────────────
+// ── Liste blanche ─────────────────────────────────────────────────────────
 //
-// Seuls ces deux patterns (relatifs à la racine sandbox) sont accessibles
-// en écriture par le service MCP.
+// Chemins relatifs à la racine sandbox autorisés en écriture par le MCP.
 //
-//   workspace/<entity>/thesaurus.org     ← chorus_thesaurus_resolve / add
-//   workspace/<entity>/project-import-*.json  ← chorus_audit_patch
+//   workspace/<entity>/thesaurus.org          ← chorus_thesaurus_resolve / add
+//   workspace/<entity>/project-import-*.json  ← chorus_audit_patch / chorus_audit_block_write
+//   rules/<agent>/*.yml                        ← chorus_rule_trace_add / chorus_non_conformity_motif_add
+//   README.org                                 ← chorus_readme_counters_update (compteurs uniquement)
 //
-// Les fichiers KB core (agent/chorus/*.org, rules/**/*.yml, Helpers.pm,
-// .kb-hash) ne sont JAMAIS touchés — violation → 403.
+// Les fichiers KB core (agent/chorus/*.org, Helpers.pm, .kb-hash,
+// Feed.pm, Expert.pm, run.pl) ne sont JAMAIS touchés — violation → 403.
 
 const RE_THESAURUS    = /^workspace\/[^/]+\/thesaurus\.org$/;
 const RE_PROJECT_JSON = /^workspace\/[^/]+\/project-import-[^/]+\.json$/;
+const RE_RULES_YAML   = /^rules\/[^/]+\/[^/]+\.yml$/;
+const RE_README_ORG   = /^README\.org$/;
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -57,7 +60,12 @@ function checkWipLock(sandbox) {
  * @param {string} relPath  chemin relatif, ex: "workspace/batiment/thesaurus.org"
  */
 function checkWhitelist(relPath) {
-  if (!RE_THESAURUS.test(relPath) && !RE_PROJECT_JSON.test(relPath)) {
+  const allowed =
+    RE_THESAURUS.test(relPath)    ||
+    RE_PROJECT_JSON.test(relPath) ||
+    RE_RULES_YAML.test(relPath)   ||
+    RE_README_ORG.test(relPath);
+  if (!allowed) {
     const err = new Error(`Path not in MCP write whitelist: "${relPath}"`);
     err.code       = 'WHITELIST_VIOLATION';
     err.httpStatus = 403;
