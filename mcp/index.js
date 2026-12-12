@@ -1,18 +1,28 @@
 /**
  * mcp/index.js — Serveur MCP chorus-kb
  *
- * 17 tools exposés sur le port 3002 :
- *   chorus_thesaurus_resolve  — Pending → Confirmed / Out-of-scope
- *   chorus_thesaurus_add      — alias direct en Confirmed
- *   chorus_audit_patch        — patch gap comblable dans project-import JSON
- *   chorus_thesaurus_lookup   — lookup ponctuel (read-only, ENG-087)
- *   chorus_slot_registry      — registre type_elements + slots KB (read-only, ENG-087)
- *   chorus_kb_agent_slots     — slot dict + frame catalogue d'un agent (ENG-088)
- *   chorus_kb_aliases         — lookup terme → type_element dans les aliases (ENG-088)
- *   chorus_kb_all_agents      — batch tous agents en 1 appel (ENG-090)
- *   chorus_kb_rule_catalog    — Catalogue de règles d'un agent (ENG-093)
- *   chorus_kb_helpers         — Helpers.pm structuré (hash_lookup/calc/check) (ENG-095)
- *   chorus_kb_pitfalls_index  — index additif Contraintes & Pitfalls (ENG-096)
+ * 21 tools exposés sur le port 3002 :
+ *   chorus_thesaurus_resolve       — Pending → Confirmed / Out-of-scope
+ *   chorus_thesaurus_add           — alias direct en Confirmed
+ *   chorus_audit_patch             — patch gap comblable dans project-import JSON
+ *   chorus_thesaurus_lookup        — lookup ponctuel (read-only, ENG-087)
+ *   chorus_slot_registry           — registre type_elements + slots KB (read-only, ENG-087)
+ *   chorus_kb_agent_slots          — slot dict + frame catalogue d'un agent (ENG-088)
+ *   chorus_kb_aliases              — lookup terme → type_element dans les aliases (ENG-088)
+ *   chorus_kb_all_agents           — batch tous agents en 1 appel (ENG-090)
+ *   chorus_kb_rule_catalog         — Catalogue de règles d'un agent (ENG-093)
+ *   chorus_kb_helpers              — Helpers.pm structuré (hash_lookup/calc/check) (ENG-095)
+ *   chorus_kb_pitfalls_index       — index additif Contraintes & Pitfalls (ENG-096)
+ *   chorus_sandbox_index           — pipeline + agents + namespaces depuis index.org (WEB-039)
+ *   chorus_coverage_report         — Deferred/Coverage/SP depuis README.org (WEB-039)
+ *   chorus_run_report              — .last-check-results.json structuré (WEB-039)
+ *   chorus_rule_content            — contenu YAML ciblé par rule_id (WEB-039)
+ *   chorus_kb_diff                 — git diff .org/.yml depuis un sha (WEB-039)
+ *   chorus_thesaurus_stats         — compteurs thésaurus confirmed/pending/OOS (WEB-039)
+ *   chorus_rule_trace_add          — ajoute _rule_trace dans EFFET/ACTION (WEB-040)
+ *   chorus_non_conformity_motif_add — ajoute non_conformity_motif dans EFFET/ACTION (WEB-040)
+ *   chorus_audit_block_write       — écrit le bloc _audit dans project-import JSON (WEB-040)
+ *   chorus_readme_counters_update  — met à jour les compteurs dans README.org (WEB-040)
  *
  * Transport : Streamable HTTP (MCP SDK v1.x), stateless — un McpServer par requête.
  * Logging   : chaque appel outil loggué via mcp/logger.js (stdout + fichier rotatif).
@@ -38,6 +48,10 @@ const { registerSandboxIndexTool,
         registerRuleContentTool,
         registerKbDiffTool,
         registerThesaurusStatsTool }      = require('./tools/sandbox');   // WEB-039
+const { registerRuleTraceAddTool,
+        registerNonConformityMotifAddTool,
+        registerAuditBlockWriteTool,
+        registerReadmeCountersUpdateTool } = require('./tools/yaml-meta'); // WEB-040
 const { logToolCall, logEvent, runWithConsumer } = require('./logger');
 
 const PORT = parseInt(process.env.MCP_PORT || '3002', 10);
@@ -48,18 +62,22 @@ const ALL_TOOLS = [
   'chorus_audit_patch',
   'chorus_thesaurus_lookup',
   'chorus_slot_registry',
-  'chorus_kb_agent_slots',      // ENG-088
-  'chorus_kb_aliases',          // ENG-088
-  'chorus_kb_all_agents',       // ENG-090
-  'chorus_kb_rule_catalog',     // ENG-093
-  'chorus_kb_helpers',          // ENG-095
-  'chorus_kb_pitfalls_index',   // ENG-096
-  'chorus_sandbox_index',       // WEB-039
-  'chorus_coverage_report',     // WEB-039
-  'chorus_run_report',          // WEB-039
-  'chorus_rule_content',        // WEB-039
-  'chorus_kb_diff',             // WEB-039
-  'chorus_thesaurus_stats',     // WEB-039
+  'chorus_kb_agent_slots',              // ENG-088
+  'chorus_kb_aliases',                  // ENG-088
+  'chorus_kb_all_agents',               // ENG-090
+  'chorus_kb_rule_catalog',             // ENG-093
+  'chorus_kb_helpers',                  // ENG-095
+  'chorus_kb_pitfalls_index',           // ENG-096
+  'chorus_sandbox_index',               // WEB-039
+  'chorus_coverage_report',             // WEB-039
+  'chorus_run_report',                  // WEB-039
+  'chorus_rule_content',                // WEB-039
+  'chorus_kb_diff',                     // WEB-039
+  'chorus_thesaurus_stats',             // WEB-039
+  'chorus_rule_trace_add',              // WEB-040
+  'chorus_non_conformity_motif_add',    // WEB-040
+  'chorus_audit_block_write',           // WEB-040
+  'chorus_readme_counters_update',      // WEB-040
 ];
 
 // ── Factory McpServer ─────────────────────────────────────────────────────
@@ -74,12 +92,16 @@ function createMcpServer() {
   registerKbRuleCatalogTool(srv);     // ENG-093
   registerKbHelpersTool(srv);         // ENG-095
   registerKbPitfallsIndexTool(srv);   // ENG-096
-  registerSandboxIndexTool(srv);      // WEB-039
-  registerCoverageReportTool(srv);    // WEB-039
-  registerRunReportTool(srv);         // WEB-039
-  registerRuleContentTool(srv);       // WEB-039
-  registerKbDiffTool(srv);            // WEB-039
-  registerThesaurusStatsTool(srv);    // WEB-039
+  registerSandboxIndexTool(srv);             // WEB-039
+  registerCoverageReportTool(srv);           // WEB-039
+  registerRunReportTool(srv);                // WEB-039
+  registerRuleContentTool(srv);              // WEB-039
+  registerKbDiffTool(srv);                   // WEB-039
+  registerThesaurusStatsTool(srv);           // WEB-039
+  registerRuleTraceAddTool(srv);             // WEB-040
+  registerNonConformityMotifAddTool(srv);    // WEB-040
+  registerAuditBlockWriteTool(srv);          // WEB-040
+  registerReadmeCountersUpdateTool(srv);     // WEB-040
   return srv;
 }
 
