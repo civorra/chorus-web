@@ -1,7 +1,7 @@
 /**
  * mcp/index.js — Serveur MCP chorus-kb
  *
- * 21 tools exposés sur le port 3002 :
+ * 32 tools exposés sur le port 3002 :
  *   chorus_thesaurus_resolve       — Pending → Confirmed / Out-of-scope
  *   chorus_thesaurus_add           — alias direct en Confirmed
  *   chorus_audit_patch             — patch gap comblable dans project-import JSON
@@ -13,7 +13,7 @@
  *   chorus_kb_rule_catalog         — Catalogue de règles d'un agent (ENG-093)
  *   chorus_kb_helpers              — Helpers.pm structuré (hash_lookup/calc/check) (ENG-095)
  *   chorus_kb_pitfalls_index       — index additif Contraintes & Pitfalls (ENG-096)
- *   chorus_sandbox_index           — pipeline + agents + namespaces depuis index.org (WEB-039)
+ *   chorus_sandbox_index           — pipeline + agents + namespaces depuis index.org (WEB-039, fix WEB-042)
  *   chorus_coverage_report         — Deferred/Coverage/SP depuis README.org (WEB-039)
  *   chorus_run_report              — .last-check-results.json structuré (WEB-039)
  *   chorus_rule_content            — contenu YAML ciblé par rule_id (WEB-039)
@@ -23,6 +23,17 @@
  *   chorus_non_conformity_motif_add — ajoute non_conformity_motif dans EFFET/ACTION (WEB-040)
  *   chorus_audit_block_write       — écrit le bloc _audit dans project-import JSON (WEB-040)
  *   chorus_readme_counters_update  — met à jour les compteurs dans README.org (WEB-040)
+ *   chorus_scan_all                — scan léger tous sandboxes (WEB-042)
+ *   chorus_sandbox_detail          — scan complet d'un sandbox (WEB-042)
+ *   chorus_entity_list             — liste des entities d'un sandbox (WEB-042)
+ *   chorus_project_list            — liste des projets d'une entity (WEB-042)
+ *   chorus_project_detail          — détail complet d'un projet (WEB-042)
+ *   chorus_testing_status          — testing iso/edges/cross/scale (WEB-042)
+ *   chorus_feed_status             — état feed-unattended (WEB-042)
+ *   chorus_corpus_sources          — liste corpus/sources/ avec statut (WEB-042)
+ *   chorus_agent_org               — contenu brut agent/<slug>.org (WEB-042)
+ *   chorus_rule_list               — liste des règles YAML d'un agent (WEB-042)
+ *   chorus_run_report_detail       — run-report complet + explain/synthese links (WEB-042)
  *
  * Transport : Streamable HTTP (MCP SDK v1.x), stateless — un McpServer par requête.
  * Logging   : chaque appel outil loggué via mcp/logger.js (stdout + fichier rotatif).
@@ -47,7 +58,18 @@ const { registerSandboxIndexTool,
         registerRunReportTool,
         registerRuleContentTool,
         registerKbDiffTool,
-        registerThesaurusStatsTool }      = require('./tools/sandbox');   // WEB-039
+        registerThesaurusStatsTool,
+        registerScanAllTool,
+        registerSandboxDetailTool,
+        registerEntityListTool,
+        registerProjectListTool,
+        registerProjectDetailTool,
+        registerTestingStatusTool,
+        registerFeedStatusTool,
+        registerCorpusSourcesTool,
+        registerAgentOrgTool,
+        registerRuleListTool,
+        registerRunReportDetailTool }     = require('./tools/sandbox');   // WEB-039/WEB-042
 const { registerRuleTraceAddTool,
         registerNonConformityMotifAddTool,
         registerAuditBlockWriteTool,
@@ -68,7 +90,7 @@ const ALL_TOOLS = [
   'chorus_kb_rule_catalog',             // ENG-093
   'chorus_kb_helpers',                  // ENG-095
   'chorus_kb_pitfalls_index',           // ENG-096
-  'chorus_sandbox_index',               // WEB-039
+  'chorus_sandbox_index',               // WEB-039 (fix * Agents WEB-042)
   'chorus_coverage_report',             // WEB-039
   'chorus_run_report',                  // WEB-039
   'chorus_rule_content',                // WEB-039
@@ -78,6 +100,17 @@ const ALL_TOOLS = [
   'chorus_non_conformity_motif_add',    // WEB-040
   'chorus_audit_block_write',           // WEB-040
   'chorus_readme_counters_update',      // WEB-040
+  'chorus_scan_all',                    // WEB-042
+  'chorus_sandbox_detail',              // WEB-042
+  'chorus_entity_list',                 // WEB-042
+  'chorus_project_list',                // WEB-042
+  'chorus_project_detail',              // WEB-042
+  'chorus_testing_status',              // WEB-042
+  'chorus_feed_status',                 // WEB-042
+  'chorus_corpus_sources',              // WEB-042
+  'chorus_agent_org',                   // WEB-042
+  'chorus_rule_list',                   // WEB-042
+  'chorus_run_report_detail',           // WEB-042
 ];
 
 // ── Factory McpServer ─────────────────────────────────────────────────────
@@ -92,7 +125,7 @@ function createMcpServer() {
   registerKbRuleCatalogTool(srv);     // ENG-093
   registerKbHelpersTool(srv);         // ENG-095
   registerKbPitfallsIndexTool(srv);   // ENG-096
-  registerSandboxIndexTool(srv);             // WEB-039
+  registerSandboxIndexTool(srv);             // WEB-039 (fix * Agents WEB-042)
   registerCoverageReportTool(srv);           // WEB-039
   registerRunReportTool(srv);                // WEB-039
   registerRuleContentTool(srv);              // WEB-039
@@ -102,6 +135,17 @@ function createMcpServer() {
   registerNonConformityMotifAddTool(srv);    // WEB-040
   registerAuditBlockWriteTool(srv);          // WEB-040
   registerReadmeCountersUpdateTool(srv);     // WEB-040
+  registerScanAllTool(srv);                  // WEB-042
+  registerSandboxDetailTool(srv);            // WEB-042
+  registerEntityListTool(srv);               // WEB-042
+  registerProjectListTool(srv);              // WEB-042
+  registerProjectDetailTool(srv);            // WEB-042
+  registerTestingStatusTool(srv);            // WEB-042
+  registerFeedStatusTool(srv);               // WEB-042
+  registerCorpusSourcesTool(srv);            // WEB-042
+  registerAgentOrgTool(srv);                 // WEB-042
+  registerRuleListTool(srv);                 // WEB-042
+  registerRunReportDetailTool(srv);          // WEB-042
   return srv;
 }
 

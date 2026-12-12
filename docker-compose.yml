@@ -144,6 +144,9 @@ services:
       - ECA_MODEL_FAST=${ECA_MODEL_FAST:-anthropic/claude-haiku-4-5-20251001}
       # Chemin du socket Docker dans le conteneur (ne pas modifier sauf proxy)
       - DOCKER_SOCKET=/var/run/docker.sock
+      # MCP host/port vus depuis le container chorus (réseau Compose interne)
+      - MCP_HOST=chorus-mcp
+      - MCP_PORT=3002
       # OAuth client IDs — défauts = client_ids ECA ; surcharger si OAuth App dédiée
       - ANTHROPIC_OAUTH_CLIENT_ID=${ANTHROPIC_OAUTH_CLIENT_ID:-9d1c250a-e61b-44d9-88ed-5944d1962f5e}
       - ANTHROPIC_OAUTH_SCOPE=${ANTHROPIC_OAUTH_SCOPE:-org:create_api_key user:profile user:inference}
