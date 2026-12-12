@@ -1,8 +1,5 @@
 # Instructions — Chorus Web
 
-> This file is read automatically at the start of any working session on this repository.
-> It defines conventions, skill triggers, and contribution rules for `chorus-web`.
-
 ## Paths (relative to the repository root)
 
 | Alias | Path |
@@ -11,11 +8,7 @@
 | `$SKILLS` | `./agent/skills/` — versioned ECA skills |
 | `$EAKB` | `./agent/kb/` — ECA KB on chorus-web internals (versioned in git) |
 
-> **Two distinct KB locations:**
-> `./agent/kb/` contains the **ECA knowledge base** on chorus-web internals
-> (pitfalls, architecture, components) — versioned in git.
-> **Not optional:** read before any work on JS source files,
-> updated in the same session as any significant change to source files.
+> `./agent/kb/` = ECA KB sur les internals chorus-web — **lire avant tout travail sur les sources JS**, mettre à jour dans la même session.
 
 ## Project
 
@@ -40,8 +33,7 @@ Whenever a JS source file is significantly modified, update the relevant
 
 ## Triggers and skills
 
-> **Rule:** When a trigger is received, load the skill via `eca__read_file` on its
-> absolute path under `$WEBAPP/agent/skills/` and execute immediately.
+> Charger via `eca__read_file` chemin absolu `$WEBAPP/agent/skills/` — exécuter immédiatement.
 
 | Trigger | Type | Skill | Agent |
 |---|---|---|---|
