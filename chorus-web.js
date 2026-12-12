@@ -45,21 +45,124 @@ function init() {
 // If the server does not respond, the PoC continues in simulation mode.
 const API = (location.origin && location.origin !== 'null') ? location.origin : 'http://localhost:3000';
 
+// ─── MCP FETCH HELPER (WEB-043) ────────────────────────────────────────────
+// Proxy vers GET /api/mcp/:tool avec gestion transparente du fallback.
+// Lance une erreur avec isMcpDown=true si 503 (MCP indisponible).
+async function mcpFetch(tool, params = {}) {
+  const qs = Object.keys(params).length
+    ? '?' + new URLSearchParams(params).toString() : '';
+  const r = await fetch(`${API}/api/mcp/${tool}${qs}`);
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 503) throw Object.assign(new Error('MCP_UNAVAILABLE'), { isMcpDown: true });
+  if (!r.ok) throw new Error(d.error || d.message || `HTTP ${r.status}`);
+  return d;
+}
+
+// ─── LIGHTWEIGHT SANDBOX ENTRY FROM MCP SCAN_ALL (WEB-043) ────────────────
+// Construit un entry SANDBOXES minimal depuis les données légères de
+// chorus_scan_all (pas de entities/projects — peuplés à la demande via
+// chorus_sandbox_detail quand l'utilisateur clique sur le sandbox).
+function buildSandboxEntryFromMcpLight(mcp, iconIndex) {
+  return {
+    sandbox: {
+      id:               mcp.id,
+      name:             mcp.name,
+      icon:             mcp.icon || SANDBOX_ICONS[(iconIndex ?? 0) % SANDBOX_ICONS.length],
+      color:            '#64748B',
+      standard:         mcp.standard || mcp.norm || '—',
+      desc:             mcp.desc || '',
+      projects_total:   mcp.project_count   || 0,
+      projects_imported: mcp.projects_imported || 0,
+      runs:             0,
+      last_run:         mcp.last_run_date   || null,
+      compliance_avg:   mcp.compliance_avg  ?? null,
+      last_run_entity:  null,
+      last_run_project: null,
+      testing:          { iso: null, edges: null, cross: null, scale: null },
+      kbModeled:            !!mcp.kb_modeled,
+      hasScoping:           !!mcp.has_scoping,
+      hasCorpusDirectives:  !!mcp.has_corpus_directives,
+      strengthenReport: null,
+      fixHistory:       null,
+      feedStatus:       mcp.feed_status_summary
+                          ? { status: mcp.feed_status_summary } : null,
+      _mcpLight:        true,  // marqueur : données complètes pas encore chargées
+    },
+    entities: [],
+    projects: [],
+  };
+}
+
+// ─── LOAD SANDBOX DETAIL (WEB-043) ────────────────────────────────────────
+// Charge le détail complet d'un sandbox via chorus_sandbox_detail et met à
+// jour SANDBOXES/ENTITIES/PROJECTS. Appelé lazily au clic (selectSandbox)
+// et par refreshSandboxReports.
+async function loadSandboxDetail(sbId) {
+  try {
+    const d = await mcpFetch('chorus_sandbox_detail', { sandbox: sbId });
+    if (!d.ok || !d.sandbox) throw new Error('detail vide');
+    const sb = d.sandbox;
+    const iconIndex = Math.max(0, SANDBOXES.findIndex(s => s.id === sbId));
+    const entry = buildSandboxEntry(sb, iconIndex);
+    const idx = SANDBOXES.findIndex(s => s.id === sbId);
+    if (idx >= 0) SANDBOXES[idx] = entry.sandbox; else SANDBOXES.push(entry.sandbox);
+    ENTITIES[sbId] = entry.entities;
+    PROJECTS[sbId] = entry.projects;
+    return entry;
+  } catch (err) {
+    if (err.isMcpDown) {
+      // Fallback vers /api/sandboxes/:id
+      const r = await fetch(`${API}/api/sandboxes/${sbId}`);
+      if (!r.ok) return null;
+      const { sandbox: sb } = await r.json();
+      if (!sb) return null;
+      const iconIndex = Math.max(0, SANDBOXES.findIndex(s => s.id === sbId));
+      const entry = buildSandboxEntry(sb, iconIndex);
+      const idx = SANDBOXES.findIndex(s => s.id === sbId);
+      if (idx >= 0) SANDBOXES[idx] = entry.sandbox; else SANDBOXES.push(entry.sandbox);
+      ENTITIES[sbId] = entry.entities;
+      PROJECTS[sbId] = entry.projects;
+      return entry;
+    }
+    console.warn('loadSandboxDetail: erreur —', err.message);
+    return null;
+  }
+}
+
 async function initFromServer() {
   try {
-    const r = await fetch(`${API}/api/scan`);
-    if (!r.ok) throw new Error(await r.text());
-    const { sandboxes } = await r.json();
+    // ── MCP-first : chorus_scan_all (léger, sans .org agents) ─────────
+    let sandboxes = null;
+    let usedMcp = false;
+    try {
+      const d = await mcpFetch('chorus_scan_all');
+      if (d.ok && d.sandboxes) { sandboxes = d.sandboxes; usedMcp = true; }
+    } catch (mcpErr) {
+      if (!mcpErr.isMcpDown) throw mcpErr;
+      // MCP down → fallback ci-dessous
+    }
+
+    // ── Fallback : /api/scan complet ───────────────────────────────────
+    if (!sandboxes) {
+      const r = await fetch(`${API}/api/scan`);
+      if (!r.ok) throw new Error(await r.text());
+      ({ sandboxes } = await r.json());
+    }
 
     SANDBOXES.length = 0;
     Object.keys(PROJECTS).forEach(k => delete PROJECTS[k]);
     Object.keys(ENTITIES).forEach(k => delete ENTITIES[k]);
 
-    // Convention backend : sb.entities[] (1er niveau de workspace/, pas de 'default')
-    //   chaque entity a .projects[] — projet = workspace/<entity>/<projId>.json (flat)
-    //   rapports  = workspace/<entity>/reports/ (flat, filtré par sous-chaîne projId)
     sandboxes.forEach((sb, i) => {
-      const entry = buildSandboxEntry(sb, i);
+      let entry;
+      if (usedMcp) {
+        // Données légères depuis chorus_scan_all : entities/projects vides
+        // (chargés à la demande via loadSandboxDetail au clic)
+        entry = buildSandboxEntryFromMcpLight(sb, i);
+      } else {
+        // Données complètes depuis /api/scan
+        entry = buildSandboxEntry(sb, i);
+      }
       SANDBOXES.push(entry.sandbox);
       ENTITIES[sb.id] = entry.entities;
       PROJECTS[sb.id] = entry.projects;
@@ -67,12 +170,33 @@ async function initFromServer() {
 
     renderGlobalDashboard();
     renderSidebar();
-    // Home page = global dashboard (cf. POC chorus-v43): no longer
-    // automatically pre-selects the first sandbox — the user chooses
-    // manually via the dashboard or the sidebar.
+
+    // ── Lazy badges SP/Coverage sur les cartes kbModeled (WEB-043 T03) ──
+    if (usedMcp) {
+      _loadSpBadgesLazy();
+    }
 
   } catch (err) {
     console.warn('Serveur MVP0 non disponible — mode simulation', err.message);
+  }
+}
+
+// Charge les badges SP/Coverage de façon lazy pour les sandboxes kbModeled.
+// Un seul appel chorus_coverage_report par sandbox, en arrière-plan.
+async function _loadSpBadgesLazy() {
+  for (const sb of SANDBOXES) {
+    if (!sb.kbModeled) continue;
+    const el = document.getElementById(`sb-cov-${sb.id}`);
+    if (!el) continue;
+    try {
+      const d = await mcpFetch('chorus_coverage_report', { sandbox: sb.id });
+      if (!d) continue;
+      let badge = '';
+      if (d.sp2)        badge = `<span class="sb-coverage-badge" style="background:rgba(16,185,129,.18);color:#10b981">SP2</span>`;
+      else if (d.sp1)   badge = `<span class="sb-coverage-badge" style="background:rgba(16,185,129,.12);color:#10b981">SP1</span>`;
+      else if (d.coverage_pct != null) badge = `<span class="sb-coverage-badge" style="background:rgba(100,116,139,.12);color:var(--text-secondary)">${d.coverage_pct}%</span>`;
+      if (badge) { el.innerHTML = badge; el.style.display = 'inline'; }
+    } catch { /* silencieux — badge absent si MCP down */ }
   }
 }
 
@@ -314,19 +438,9 @@ function buildSandboxEntry(sb, iconIndex) {
 async function refreshSandboxReports(sbId) {
   if (!sbId) return;
   try {
-    const r = await fetch(`${API}/api/sandboxes/${sbId}`);
-    if (!r.ok) return;
-    const { sandbox: sb } = await r.json();
-    if (!sb) return;
-
-    const iconIndex = Math.max(0, SANDBOXES.findIndex(s => s.id === sbId));
-    const entry = buildSandboxEntry(sb, iconIndex);
-
-    // Replace the existing SANDBOXES entry (preserves display order)
-    const idx = SANDBOXES.findIndex(s => s.id === sbId);
-    if (idx >= 0) SANDBOXES[idx] = entry.sandbox; else SANDBOXES.push(entry.sandbox);
-    ENTITIES[sbId] = entry.entities;
-    PROJECTS[sbId] = entry.projects;
+    // WEB-043 : utiliser loadSandboxDetail (chorus_sandbox_detail + fallback /api/sandboxes/:id)
+    const entry = await loadSandboxDetail(sbId);
+    if (!entry) return;
 
     // Re-sync currentProject/_lastReports if the displayed page concerns
     // exactly this sandbox/project, so that already-rendered buttons
@@ -1905,7 +2019,9 @@ function renderGlobalDashboard() {
         <div class="sb-ov-header">
           <div class="sb-ov-icon" style="background:${sb.color}22;font-size:18px">${sb.icon}</div>
           <div style="min-width:0;flex:1">
-            <div class="sb-ov-title">${sb.name}</div>
+            <div class="sb-ov-title">${sb.name}
+              <span id="sb-cov-${sb.id}" style="display:none;margin-left:6px;font-size:10px;vertical-align:middle"></span>
+            </div>
             ${sb.desc ? `<div class="sb-ov-desc"><span style="font-size:11px;color:var(--text-muted)">${sb.desc}</span></div>` : ''}
           </div>
           <button class="btn btn-ghost btn-sm" style="margin-left:auto;flex-shrink:0"
@@ -2047,7 +2163,35 @@ function selectSandbox(id) {
 
   // Reset to projects tab
   switchTab('projects');
-  renderProjectsTab();
+
+  // ── Données légères (MCP scan_all) : charger le détail en arrière-plan ──
+  // Si ENTITIES[id] est vide (boot via chorus_scan_all), afficher un
+  // indicateur et lancer chorus_sandbox_detail pour peupler les projets.
+  if (!ENTITIES[id] || ENTITIES[id].length === 0) {
+    document.getElementById('imported-list').innerHTML =
+      '<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:12px">⏳ Chargement des projets…</div>';
+    renderProjectsTab();
+    // Chargement asynchrone — ne bloque pas l'affichage de la page sandbox
+    loadSandboxDetail(id).then(entry => {
+      if (!entry) return;
+      if (currentSandbox?.id === id) {
+        currentSandbox = SANDBOXES.find(s => s.id === id) || currentSandbox;
+        renderProjectsTab();
+        // Rafraîchir l'onglet Tests s'il est affiché
+        if (document.getElementById('tab-tests')?.classList.contains('active')) {
+          renderTestingTab();
+        }
+        // Mettre à jour les boutons Feed avec les données fraîches
+        updatePipelineFeedBtn(currentSandbox.hasScoping);
+        updateConfirmFeedBtn(currentSandbox.feedStatus || null, currentSandbox.hasScoping);
+        if (currentSandbox.hasScoping && currentSandbox.feedStatus) {
+          startFeedStatusPolling(currentSandbox.id, currentSandbox.feedStatus);
+        }
+      }
+    }).catch(() => { /* silencieux */ });
+  } else {
+    renderProjectsTab();
+  }
 
   // Reset corpus / pipeline
   // Réinitialisation corpus/pipeline — guards null (IDs retirés du HTML lors
@@ -3845,12 +3989,36 @@ function stopFeedStatusPolling() {
 }
 
 async function fetchFeedStatus(sbId) {
+  // WEB-043 : chorus_feed_status MCP avec fallback /api/sandboxes/:id/feed-status
   try {
-    const r = await fetch(`${API}/api/sandboxes/${sbId}/feed-status`);
-    if (!r.ok) return null;
-    const d = await r.json();
-    return d.ok ? d.feedStatus : null;
-  } catch { return null; }
+    const d = await mcpFetch('chorus_feed_status', { sandbox: sbId });
+    if (!d.ok || !d.found) return null;
+    // Normaliser la réponse MCP vers la shape attendue par updateConfirmFeedBtn
+    return {
+      status:                  d.status        || 'waiting',
+      converged:               d.status === 'converged',
+      passesDone:              d.passes_done   || 0,
+      maxPasses:               d.max_passes    || 0,
+      coveragePct:             0,
+      pendingA:                0,
+      pendingB:                0,
+      nextAction:              d.next_action   || null,
+      newRulesThisPass:        0,
+      suggestedNextFile:       d.current_file  || null,
+      deferredUnchangedPasses: 0,
+      unresolvedDeferredNotes: [],
+      lastUpdate:              d.last_update   || null,
+    };
+  } catch (err) {
+    if (!err.isMcpDown) return null;
+    // Fallback
+    try {
+      const r = await fetch(`${API}/api/sandboxes/${sbId}/feed-status`);
+      if (!r.ok) return null;
+      const d = await r.json();
+      return d.ok ? d.feedStatus : null;
+    } catch { return null; }
+  }
 }
 
 // Déclenché par le bouton "⚠️ Feed bloqué" (checkpoint running périmé —
@@ -7693,10 +7861,20 @@ async function openAgentOrgView(slug, highlightRuleId) {
   document.getElementById('mdv-content').innerHTML = 'Chargement…';
   document.getElementById('md-view-overlay').hidden = false;
 
+  // WEB-043 : chorus_agent_org MCP avec fallback /api/sandboxes/:id/agents/:slug/org
   try {
-    const r = await fetch(`${API}/api/sandboxes/${sbId}/agents/${slug}/org`);
-    if (!r.ok) throw new Error((await r.json().catch(()=>({error:r.statusText}))).error || r.statusText);
-    const text = await r.text();
+    let text = null;
+    try {
+      const d = await mcpFetch('chorus_agent_org', { sandbox: sbId, agent_slug: slug });
+      if (d.ok && d.content) text = d.content;
+    } catch (mcpErr) {
+      if (!mcpErr.isMcpDown) throw mcpErr;
+    }
+    if (!text) {
+      const r = await fetch(`${API}/api/sandboxes/${sbId}/agents/${slug}/org`);
+      if (!r.ok) throw new Error((await r.json().catch(()=>({error:r.statusText}))).error || r.statusText);
+      text = await r.text();
+    }
     document.getElementById('mdv-content').innerHTML =
       (typeof marked !== 'undefined') ? marked.parse(orgToMarkdownLite(replaceRuleHeadingsWithTable(text))) : `<pre>${text}</pre>`;
     mdvMakeRuleCatalogClickable(slug, highlightRuleId);
@@ -7801,10 +7979,21 @@ async function openRuleView(slug, ruleId) {
   if (toggle) toggle.hidden = false;
   mdvRuleUpdateToggleStyle();
 
+  // WEB-043 : chorus_agent_org MCP avec fallback
   try {
-    const r = await fetch(`${API}/api/sandboxes/${sbId}/agents/${slug}/org`);
-    if (!r.ok) throw new Error((await r.json().catch(()=>({error:r.statusText}))).error || r.statusText);
-    _mdvRuleCtx.orgText = await r.text();
+    let text = null;
+    try {
+      const d = await mcpFetch('chorus_agent_org', { sandbox: sbId, agent_slug: slug });
+      if (d.ok && d.content) text = d.content;
+    } catch (mcpErr) {
+      if (!mcpErr.isMcpDown) throw mcpErr;
+    }
+    if (!text) {
+      const r = await fetch(`${API}/api/sandboxes/${sbId}/agents/${slug}/org`);
+      if (!r.ok) throw new Error((await r.json().catch(()=>({error:r.statusText}))).error || r.statusText);
+      text = await r.text();
+    }
+    _mdvRuleCtx.orgText = text;
   } catch (e) {
     document.getElementById('mdv-content').innerHTML =
       `<div style="color:var(--error);font-size:12px">Impossible de charger ${slug}.org : ${e.message}</div>`;
@@ -8090,15 +8279,26 @@ async function mdvRuleRenderYaml() {
   content.innerHTML = 'Chargement…';
   const { sbId, slug, ruleId } = _mdvRuleCtx;
   const ymlFile = ruleYamlFilename(ruleId);
+  // WEB-043 : chorus_rule_content MCP avec fallback /api/sandboxes/:id/rules/...
   try {
-    const r = await fetch(`${API}/api/sandboxes/${sbId}/rules/${slug}/${ymlFile}`);
-    if (!r.ok) throw new Error((await r.json().catch(()=>({error:r.statusText}))).error || r.statusText);
-    _mdvRuleCtx.yamlText = await r.text();
-    content.innerHTML = mdvHighlightYaml(_mdvRuleCtx.yamlText);
+    let yamlText = null;
+    try {
+      const d = await mcpFetch('chorus_rule_content', { sandbox: sbId, agent: slug, rule_id: ruleId });
+      if (d.content_raw) yamlText = d.content_raw;
+    } catch (mcpErr) {
+      if (!mcpErr.isMcpDown) throw mcpErr;
+    }
+    if (!yamlText) {
+      const r = await fetch(`${API}/api/sandboxes/${sbId}/rules/${slug}/${ymlFile}`);
+      if (!r.ok) throw new Error((await r.json().catch(()=>({error:r.statusText}))).error || r.statusText);
+      yamlText = await r.text();
+    }
+    _mdvRuleCtx.yamlText = yamlText;
+    content.innerHTML = mdvHighlightYaml(yamlText);
   } catch (e) {
     content.innerHTML =
       `<div style="color:var(--error);font-size:12px">Impossible de charger ${ymlFile} : ${e.message}<br>` +
-      `<span style="color:var(--text-muted)">Cette règle n'a peut-être pas de fichier YAML propre (ex: générée inline, ou nommage non conforme à la convention R<NN>-slug.yml).</span></div>`;
+      `<span style="color:var(--text-muted)">Cette règle n'a peut-être pas de fichier YAML propre (ex: générée inline, ou nommage non conforme à la convention R&lt;NN&gt;-slug.yml).</span></div>`;
   }
 }
 
@@ -8218,12 +8418,19 @@ async function renderSbcSources(sbId) {
     }
   }
 
-  // Charger la liste depuis le backend
+  // WEB-043 : chorus_corpus_sources MCP avec fallback /api/sandboxes/:id/corpus/sources
   let sources = [];
   try {
-    const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/sources`);
-    if (r.ok) ({ sources } = await r.json());
-  } catch {}
+    const d = await mcpFetch('chorus_corpus_sources', { sandbox: sbId });
+    if (d.ok && d.sources) sources = d.sources;
+  } catch (mcpErr) {
+    if (mcpErr.isMcpDown) {
+      try {
+        const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/sources`);
+        if (r.ok) ({ sources } = await r.json());
+      } catch {}
+    }
+  }
 
   if (countEl) countEl.textContent = sources.length ? `(${sources.length})` : '';
 
@@ -8401,16 +8608,33 @@ async function openSandboxCorpus() {
   const projects = PROJECTS[sb.id] || [];
   const imported = projects.filter(p => p.state === 'imported').length;
 
+  // ── Skeleton immédiat (< 500ms, WEB-043 T09) ─────────────────────────────
+  const _skeletonLine = '<div style="height:12px;background:var(--bg-hover,rgba(255,255,255,.06));border-radius:3px;margin:6px 0;animation:pulse 1.4s ease-in-out infinite"></div>';
+  const _skeleton3    = _skeletonLine.repeat(3);
   document.getElementById('sbc-title').textContent = `Corpus — ${sb.name}`;
   document.getElementById('sbc-subtitle').textContent = `${sb.standard} · ${sb.desc}`;
-  document.getElementById('sbc-stats').innerHTML = '';
-  document.getElementById('sbc-overview-content').innerHTML = 'Chargement…';
-  document.getElementById('sbc-corpus-list').innerHTML = 'Chargement…';
-  document.getElementById('sbc-agents-list').innerHTML = 'Chargement…';
+  document.getElementById('sbc-stats').innerHTML = `<div style="color:var(--text-muted);font-size:11px">⏳ Chargement…</div>`;
+  document.getElementById('sbc-overview-content').innerHTML = `<div style="padding:12px 0">${_skeleton3}</div>`;
+  document.getElementById('sbc-corpus-list').innerHTML = `<div style="padding:12px 0">${_skeleton3}</div>`;
+  document.getElementById('sbc-agents-list').innerHTML = `<div style="padding:12px 0">${_skeleton3}</div>`;
   switchSbcTab('corpus');
   document.getElementById('sb-corpus-overlay').hidden = false;
   renderSbcSources(sb.id);  // Section Sources (corpus/sources/) — WEB-008
 
+  // ── 2 appels MCP parallèles (WEB-043 T10) ─────────────────────────────────
+  // chorus_sandbox_index → pipeline (agents + order)
+  // chorus_coverage_report → Deferred/Coverage/SP
+  // Lancés en parallèle avec l'appel corpus complet pour ne pas bloquer.
+  let mcpIndex    = null;
+  let mcpCoverage = null;
+  const [mcpIdxResult, mcpCovResult] = await Promise.allSettled([
+    mcpFetch('chorus_sandbox_index',   { sandbox: sb.id }),
+    mcpFetch('chorus_coverage_report', { sandbox: sb.id }),
+  ]);
+  if (mcpIdxResult.status === 'fulfilled') mcpIndex    = mcpIdxResult.value;
+  if (mcpCovResult.status === 'fulfilled') mcpCoverage = mcpCovResult.value;
+
+  // ── Corpus complet (corpusFiles, integratedCorpus, thesaurus, full pipeline) ─
   let data = null;
   try {
     const r = await fetch(`${API}/api/sandboxes/${sb.id}/corpus`);
@@ -8418,17 +8642,35 @@ async function openSandboxCorpus() {
   } catch { /* backend indisponible — géré par les messages vides ci-dessous */ }
   _sbcData = data;
 
+  // Merge : MCP data prime sur corpus data pour pipeline + coverage
   let pipeline          = data?.pipeline || [];
   const integratedCorpus  = data?.integratedCorpus || [];
   const corpusFilesAll    = data?.corpusFiles || [];
   const corpusFiles       = corpusFilesAll.filter(f => !f.isPreSplit);
   const corpusPreSplit    = corpusFilesAll.filter(f => f.isPreSplit);
-  const readme            = data?.readme || null;
   const thesaurus         = data?.thesaurus || [];
 
+  // Pipeline : MCP index prime si corpus pipeline vide (fix * Agents WEB-042)
+  if (!pipeline.length && mcpIndex?.agents?.length) {
+    pipeline = (mcpIndex.pipeline_order || mcpIndex.agents.map((s, i) => ({ pos: i + 1, slug: s })))
+      .map(p => ({ pos: p.pos, slug: p.slug, frames: [], rules: [], ruleFileCount: 0,
+                   module: p.slug, kb: '', status: '', deferred: 0 }));
+  }
+
+  // README : construit depuis mcpCoverage si corpus readme absent
+  const readme = data?.readme || (mcpCoverage ? {
+    title:       sb.name,
+    status:      mcpCoverage.sp2 ? 'SP2 atteint' : mcpCoverage.sp1 ? 'SP1 atteint' : null,
+    date:        null,
+    corpusTable: [],
+    deferred_c:  mcpCoverage.deferred_c,
+    deferred_s:  mcpCoverage.deferred_s,
+    coverage_pct: mcpCoverage.coverage_pct,
+    sp1:          mcpCoverage.sp1,
+    sp2:          mcpCoverage.sp2,
+  } : null);
+
   // ── Fallback client-side : si pipeline vide mais kbModeled, parser index.org ──
-  // Couvre le format "* Agents" produit par chorus-feed (vs "* Pipeline global"
-  // attendu par le scanner serveur avant correction du scanner.js).
   if (!pipeline.length && sb.kbModeled) {
     try {
       const ri = await fetch(`${API}/api/sandboxes/${sb.id}/agents/index/org`);
@@ -8436,7 +8678,7 @@ async function openSandboxCorpus() {
         const raw = await ri.text();
         pipeline = _parseIndexOrgAgents(raw);
       }
-    } catch { /* silencieux — on reste avec pipeline = [] */ }
+    } catch { /* silencieux */ }
   }
 
   const totalFrames       = pipeline.reduce((s, a) => s + (a.frames?.length || 0), 0);
