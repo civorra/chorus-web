@@ -683,6 +683,170 @@ sub helper_complexe {
     assert.ok(withRules.length + withSlots.length > 0, 'aucun pitfall avec règle ou slot extrait');
   });
 
+  // ── mcp/tools/sandbox.js (WEB-039) ───────────────────────────────────
+  console.log('\n── mcp/tools/sandbox.js (WEB-039) ──────────────────────────');
+  const { parseSandboxIndex, parseCoverageReport, parseThesaurusStats,
+          findRuleFile, parseYamlRule } = require('../mcp/tools/sandbox');
+
+  // ── parseSandboxIndex ─────────────────────────────────────────────────
+  const indexOrgFixture = `#+TITLE: Index pipeline — test-sb
+* Pipeline
+  | Pos | Agent              | Statut   | KB org                      | Règles dir             |
+  |-----+--------------------+----------+-----------------------------+------------------------|
+  |   1 | agent-reaction-feu | ✅ init  | agent/chorus/agent-reaction-feu.org | rules/agent-reaction-feu/ |
+  |   2 | agent-acoustique   | ✅ init  | agent/chorus/agent-acoustique.org   | rules/agent-acoustique/ |
+
+* Namespace Perl
+  : TestSandbox::Agent::AgentReactionFeu::Helpers
+  : TestSandbox::Agent::AgentAcoustique::Helpers
+`;
+  const indexDir = path.join(sbPath, 'agent', 'chorus');
+  fs.mkdirSync(indexDir, { recursive: true });
+  const indexFile = path.join(indexDir, 'index.org');
+  fs.writeFileSync(indexFile, indexOrgFixture);
+
+  test('parseSandboxIndex : 2 agents, ordre pipeline', () => {
+    const r = parseSandboxIndex(indexFile);
+    assert.strictEqual(r.agent_count, 2);
+    assert.deepStrictEqual(r.agents, ['agent-reaction-feu', 'agent-acoustique']);
+    assert.strictEqual(r.pipeline_order[0].pos, 1);
+    assert.strictEqual(r.pipeline_order[1].slug, 'agent-acoustique');
+  });
+
+  test('parseSandboxIndex : namespaces Perl extraits', () => {
+    const r = parseSandboxIndex(indexFile);
+    assert.strictEqual(r.namespaces.length, 2);
+    assert.ok(r.namespaces[0].includes('AgentReactionFeu'));
+  });
+
+  const realIndex = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/agent/chorus/index.org';
+  test('parseSandboxIndex : sandbox réel 03-contruction-bois', () => {
+    if (!fs.existsSync(realIndex)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const r = parseSandboxIndex(realIndex);
+    assert.ok(r.agent_count >= 1, `expected ≥1 agent, got ${r.agent_count}`);
+    assert.strictEqual(r.agents.length, r.agent_count);
+  });
+
+  // ── parseCoverageReport ───────────────────────────────────────────────
+  const readmeFixture = `#+TITLE: README test
+* Coverage
+  # Deferred-C : 2
+  # Deferred-S : 15 — structurels confirmés
+  # Coverage estimée : ~67% (40/60 familles)
+  # Passe 3 SP : Non atteint (Deferred-C > 0)
+
+** ✅ Integrated — agent-reaction-feu (5 rules / 2 helpers)
+** ✅ Integrated — agent-acoustique (3 rules / 1 helpers)
+** ⏭ Deferred — agent-reaction-feu (3 sections)
+`;
+  const readmeFile = path.join(sbPath, 'README.org');
+  fs.writeFileSync(readmeFile, readmeFixture);
+
+  test('parseCoverageReport : compteurs extraits', () => {
+    const r = parseCoverageReport(readmeFile);
+    assert.strictEqual(r.deferred_c, 2);
+    assert.strictEqual(r.deferred_s, 15);
+    assert.strictEqual(r.deferred_total, 17);
+    assert.strictEqual(r.coverage_pct, 67);
+    assert.strictEqual(r.sp1, false);
+    assert.strictEqual(r.sp2, false);
+  });
+
+  test('parseCoverageReport : total_rules global', () => {
+    const r = parseCoverageReport(readmeFile);
+    assert.strictEqual(r.total_rules, 8); // 5+3
+  });
+
+  test('parseCoverageReport : total_rules filtré par agent', () => {
+    const r = parseCoverageReport(readmeFile, 'agent-reaction-feu');
+    assert.strictEqual(r.total_rules, 5);
+  });
+
+  test('parseCoverageReport : SP1 détecté dans notes', () => {
+    const withSP = readmeFixture + '\n* Notes\n  - ✅ **STABILITY POINT SP1 ATTEINT**\n';
+    const spFile = path.join(sbPath, 'README-sp.org');
+    fs.writeFileSync(spFile, withSP);
+    const r = parseCoverageReport(spFile);
+    assert.strictEqual(r.sp1, true);
+    fs.unlinkSync(spFile);
+  });
+
+  const realReadme = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/README.org';
+  test('parseCoverageReport : sandbox réel 03-contruction-bois', () => {
+    if (!fs.existsSync(realReadme)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const r = parseCoverageReport(realReadme);
+    assert.ok(r.deferred_s !== null, 'deferred_s doit être extrait');
+    assert.ok(r.coverage_pct !== null, 'coverage_pct doit être extrait');
+  });
+
+  // ── parseThesaurusStats ───────────────────────────────────────────────
+  test('parseThesaurusStats : fixture → pending=2, out_of_scope=0', () => {
+    // thesFile créé en setup avec thesaurusFixture (2 lignes Pending)
+    const r = parseThesaurusStats(thesFile);
+    assert.strictEqual(r.confirmed_type_element, 0, 'confirmed_type_element');
+    assert.strictEqual(r.pending_count, 2, 'pending_count');
+    assert.strictEqual(r.out_of_scope_count, 0, 'out_of_scope_count');
+  });
+
+  const realThes = '/chorus/sandboxes/current/03-contruction-bois-HABITATION/workspace/KERNEACH/thesaurus.org';
+  test('parseThesaurusStats : sandbox réel KERNEACH', () => {
+    if (!fs.existsSync(realThes)) { console.log('    (skipped — sandbox réel absent)'); return; }
+    const r = parseThesaurusStats(realThes);
+    assert.ok(r.confirmed_total >= 0);
+    assert.ok(r.pending_count >= 0);
+  });
+
+  // ── findRuleFile + parseYamlRule ──────────────────────────────────────
+  const ruleContent = `##
+# REGLE: r01-test-rule
+# AGENT: TestAgent
+# OBJECTIF
+#   Test rule fixture for WEB-039
+#
+# ENTRÉES : type_element, largeur_m
+# SORTIES : verdict_test
+---
+REGLE: r01-test-rule
+CHERCHER:
+  attribut: type_element
+  filtre: eq 'batiment'
+CONDITION: |
+  do {
+    my $v = $f->get('largeur_m');
+    defined $v && $v >= 1.2;
+  }
+EFFET: |
+  $f->set('verdict_test', 'CONFORME');
+  $f->set('_rule_trace', 'R01');
+`;
+  const rulesDir = path.join(sbPath, 'rules', 'agent-test');
+  fs.mkdirSync(rulesDir, { recursive: true });
+  fs.writeFileSync(path.join(rulesDir, 'R01-test-rule.yml'), ruleContent);
+
+  test('findRuleFile : résolution par préfixe "R01"', () => {
+    const p = findRuleFile(sbPath, 'agent-test', 'R01');
+    assert.ok(p && p.endsWith('R01-test-rule.yml'), `inattendu : ${p}`);
+  });
+
+  test('findRuleFile : résolution par nom complet', () => {
+    const p = findRuleFile(sbPath, 'agent-test', 'R01-test-rule');
+    assert.ok(p && p.endsWith('R01-test-rule.yml'));
+  });
+
+  test('findRuleFile : agent inexistant → null', () => {
+    const p = findRuleFile(sbPath, 'agent-inexistant', 'R01');
+    assert.strictEqual(p, null);
+  });
+
+  test('parseYamlRule : blocs REGLE/CHERCHER/CONDITION/EFFET extraits', () => {
+    const { header_comment, blocks } = parseYamlRule(ruleContent);
+    assert.ok(header_comment.includes('REGLE: r01-test-rule'), 'header_comment');
+    assert.ok(blocks['REGLE'], 'bloc REGLE manquant');
+    assert.ok(blocks['CHERCHER'], 'bloc CHERCHER manquant');
+    assert.ok(blocks['CONDITION'], 'bloc CONDITION manquant');
+    assert.ok(blocks['EFFET'], 'bloc EFFET manquant');
+  });
+
   // ── Résumé ───────────────────────────────────────────────────────────
   teardown();
   console.log(`\n${'─'.repeat(55)}`);
