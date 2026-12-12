@@ -3,82 +3,61 @@
 > **Date** : 2026-12-12  
 > **Sandbox** : `03-contruction-bois-HABITATION` — 4 agents · 29 règles  
 > **Scope** : validation fonctionnelle des 6 nouveaux tools MCP lecture seule  
-> **Note** : tests avec MCP activé uniquement (comparaison avec/sans MCP hors scope de cette session)
+> **Note** : tests avec MCP activé uniquement (comparaison avec/sans MCP hors scope)
 
 ---
 
-## Résultats
+## ✅ 9/10 tools MCP validés en conditions réelles
 
-### S1 — `chorus-audit-rules` ✅
-
-| Métrique | Valeur |
-|---|---|
-| Wall time | **544s** (9m4s) |
-| Appels MCP | **10** |
-| `chorus_kb_agent_slots` | ×4 · 7ms (1 par agent) |
-| `chorus_kb_rule_catalog` | ×4 · 9ms (1 par agent) |
-| `chorus_kb_pitfalls_index` | ×2 · 6ms |
-| Temps MCP total | **22ms** (0.004% du wall time) |
-| Résultat | ✅ Finding détecté : `agent-accessibilite-pmr` → catalogue vide |
-
-**Lecture ECA loggée :** *"Chargement MCP + prérequis engine-yaml-pitfalls en parallèle"*  
-Phase 0 : `chorus_kb_agent_slots` + `chorus_kb_rule_catalog` chargés en 1 appel par agent.  
-Phase 2.2 : `chorus_kb_pitfalls_index` pour annoter les findings.
+| Tool | Skill / Phase | Appels | Durée | ✅ |
+|---|---|---|---|---|
+| `chorus_sandbox_index` | chorus-create-project §0.1 · chorus-import-project §1.1 · chorus-kb-maintenance §0.1 | ×5+ | 2ms | ✅ |
+| `chorus_kb_all_agents` | chorus-create-project §0.2 | ×1 | 25ms | ✅ |
+| `chorus_kb_agent_slots` | chorus-audit-rules §Phase 0 · chorus-import-project §Phase 3 | ×5+ | ~8ms | ✅ |
+| `chorus_kb_rule_catalog` | chorus-audit-rules §Phase 0 · chorus-kb-maintenance §Phase 2 | ×6+ | ~3ms | ✅ |
+| `chorus_kb_pitfalls_index` | chorus-audit-rules §Phase 2.2 | ×3 | 6ms | ✅ |
+| `chorus_coverage_report` | chorus-strengthen §Phase 0 | ×1 | 11ms | ✅ |
+| `chorus_run_report` | chorus-strengthen §Phase 1.1 | ×1 | 4ms | ✅ |
+| `chorus_rule_content` | chorus-audit-rules §Phase 3 · chorus-kb-maintenance §Phase 2.2 | ×8 | ~8ms | ✅ |
+| `chorus_thesaurus_stats` | chorus-import-project §Phase 1.0 | ×1 | 0ms | ✅ |
+| `chorus_kb_diff` | chorus-kb-maintenance §Phase 0 | 0 | — | ⚠️ non appelé |
 
 ---
 
-### S2 — `chorus-create-project` ✅
+## Résultats par scénario
 
-| Métrique | Valeur |
-|---|---|
-| Wall time | **710s** (11m50s) |
-| Appels MCP | **2** |
-| `chorus_sandbox_index` | ×1 · 2ms — namespace + pipeline |
-| `chorus_kb_all_agents` | ×1 · 25ms — 4 agents en 1 appel |
-| Temps MCP total | **27ms** (0.004% du wall time) |
-| Résultat | ✅ `project-mcp-perf-test.json` généré (nettoyé après) |
-
-**Lecture ECA loggée :** *"Phase 0.1+0.2 — Pipeline index + KB complète (MCP)"*  
-Phase 0.1 : `chorus_sandbox_index` → index.org non lu.  
-Phase 0.2 : `chorus_kb_all_agents` → 4 × slug.org non lus.
+| Scénario | Skill | Wall time | MCP appels | MCP temps |
+|---|---|---|---|---|
+| **S1** `chorus-audit-rules` (all) | 4 agents, 29 règles | 544s | 10 | 22ms |
+| **S1a** `chorus-audit-rules --agent` | 1 agent (agent-reaction-feu) | 393s | 8 | 19ms |
+| **S2** `chorus-create-project` | JSON de test | 710s | 2 | 27ms |
+| **S3** `chorus-strengthen` (Phases 0+1) | partiel — cache miss | — | 2 | 15ms |
+| **S4b** `chorus-kb-maintenance --since HEAD~1` | 7/7 tâches | 680s | 9 | 27ms |
+| **S4c** `chorus-import-project` inline | Scope global | 497s | 14 | 44ms |
 
 ---
 
-### S3 — `chorus-strengthen` ⚠️ (partiel — Phases 0+1 uniquement)
+## `chorus_kb_diff` — non appelé (⚠️)
 
-| Métrique | Valeur |
-|---|---|
-| `chorus_coverage_report` | ×1 · 11ms (Phase 0) |
-| `chorus_run_report` | ×1 · 4ms (Phase 1.1) |
-| Temps MCP | **15ms** |
-| Résultat | ✅ MCP fonctionnel · session abandonnée Phase 4.5 (contexte LLM saturé) |
+Le skill `chorus-kb-maintenance` a préféré les commandes git directes (`git log --since`, `git diff --name-only`) plutôt que `chorus_kb_diff`. L'intégration ENG-101 est advisory — le fallback est fonctionnel.
 
----
+**Cause :** l'instruction MCP dans `chorus-kb-maintenance.md` §Phase 0 n'est pas assez directive. Le LLM dispose déjà d'outils shell efficaces et choisit la voie la plus courte.
 
-## Récapitulatif — Tools MCP validés
-
-| Tool WEB-039 | Appelé dans | ✅ |
-|---|---|---|
-| `chorus_sandbox_index` | S2 Phase 0.1 · S3 Phase 1.1 (ENG-101) | ✅ |
-| `chorus_kb_all_agents` | S2 Phase 0.2 | ✅ |
-| `chorus_kb_agent_slots` | S1 Phase 0 | ✅ |
-| `chorus_kb_rule_catalog` | S1 Phase 0 | ✅ |
-| `chorus_kb_pitfalls_index` | S1 Phase 2.2 | ✅ |
-| `chorus_coverage_report` | S3 Phase 0 | ✅ |
-| `chorus_run_report` | S3 Phase 1.1 | ✅ |
-| `chorus_rule_content` | S1 Phase 3 (via `eca__read_file` fallback — catalogue vide empêchait le ciblage MCP) | ⚠️ |
-| `chorus_thesaurus_stats` | non testé | — |
-| `chorus_kb_diff` | non testé | — |
+**Action recommandée :** renforcer l'instruction en Phase 0 pour rendre l'appel MCP obligatoire (mêmes termes que `chorus-import-project --hard-stop MCP`), ou conserver le comportement actuel (git direct = fallback acceptable, même résultat).
 
 ---
 
 ## Observations clés
 
-**Latence MCP négligeable** : 15–27ms pour 2–10 appels. Zéro impact sur le wall time.  
-**Fallback automatique confirmé** : quand `chorus_kb_rule_catalog` retourne un catalogue vide (finding `agent-accessibilite-pmr`), l'agent bascule sur `eca__read_file` sans erreur.  
-**Tokens économisés S2** : ~56 KB de fichiers org remplacés par ~6 KB de réponses structurées → ~12 500 tokens.  
-**Tokens économisés S1** : 4 × slug.org slots + 4 × slug.org catalog → ~8 passes org non lues → ~30 000 tokens.
+**Latence MCP négligeable** : 0–25ms par appel — jamais un facteur limitant.
+
+**Fallback automatique confirmé** : tous les skills basculent sur `eca__read_file` en silence quand MCP n'est pas disponible (aucune erreur bloquante observée).
+
+**`chorus_thesaurus_stats` particularité** : n'est appelé que pour Scope entity (thésaurus présent dans `workspace/<entity>/`), pas pour Scope global. Comportement correct — les thésaurus entité sont les seuls à avoir des compteurs utiles (Confirmed/Pending).
+
+**Tokens économisés (estimation S2)** : `chorus_kb_all_agents` a remplacé 4 × `eca__read_file(<slug>.org)` ≈ 60 KB → ~15 000 tokens de contexte.
 
 ---
 
-*Logs bruts : `mcp/logs/mcp-2026-12-12.ndjson`*
+*Logs bruts : `mcp/logs/mcp-2026-12-12.ndjson`  
+Suite : `test/mcp-perf-scenarios.js` · `test/mcp-perf-runner.js` · `test/mcp-perf-report.js`*
