@@ -847,6 +847,217 @@ EFFET: |
     assert.ok(blocks['EFFET'], 'bloc EFFET manquant');
   });
 
+  // ── WEB-040 : yaml-meta tools ─────────────────────────────────────────
+  console.log('\n── WEB-040 : yaml-meta (4 tools écriture métadonnées) ───────');
+  const {
+    registerRuleTraceAddTool,
+    registerNonConformityMotifAddTool,
+    registerAuditBlockWriteTool,
+    registerReadmeCountersUpdateTool,
+  } = require('../mcp/tools/yaml-meta');
+
+  // Fixtures YAML rule sans _rule_trace ni non_conformity_motif
+  const rulesDir40 = path.join(sbPath, 'rules', 'agent-accessibilite');
+  fs.mkdirSync(rulesDir40, { recursive: true });
+  const ruleNoMeta = `##
+# REGLE: r03-largeur-passage
+# AGENT: TestAgent
+# OBJECTIF
+#   Test WEB-040
+# ENTRÉES : largeur_m
+# SORTIES : verdict_largeur
+---
+REGLE: r03-largeur-passage
+CHERCHER:
+  attribut: type_element
+  filtre: eq 'batiment'
+CONDITION: |
+  do {
+    my $v = $f->get('largeur_m');
+    defined $v && $v >= 0.9;
+  }
+EFFET: |
+  $f->set('verdict_largeur', 'CONFORME');
+`;
+  const rulePathNoMeta = path.join(rulesDir40, 'R03-largeur-passage.yml');
+  fs.writeFileSync(rulePathNoMeta, ruleNoMeta);
+
+  // Fixture README.org avec lignes compteurs
+  const readmeCntFixture = `#+TITLE: Test README
+#+SUBTITLE: WEB-040 test
+
+* Description
+  Sandbox test.
+
+** Coverage
+   # Deferred-C : 12
+   # Deferred-S : 3 — structurellement non-encodables
+   # Coverage estimée : ~72% (36/50 familles)
+   # Passe 2 SP : Non atteint
+`;
+  const readmeCntPath = path.join(sbPath, 'README.org');
+  fs.writeFileSync(readmeCntPath, readmeCntFixture);
+
+  // Fixture project-import JSON
+  const projDir40 = path.join(sbPath, 'workspace', 'batiment40');
+  fs.mkdirSync(projDir40, { recursive: true });
+  const projJson = { elements: [{ id: 'E01', type_element: 'batiment', largeur_m: 0.8 }] };
+  const projSlug = 'project-import-9876543210.json';
+  const projPath = path.join(projDir40, projSlug);
+  fs.writeFileSync(projPath, JSON.stringify(projJson, null, 2));
+
+  // Helper : simuler un appel tool directement (sans McpServer)
+  // en appelant l'implémentation interne via un mock srv minimal
+  function makeMockSrv() {
+    const handlers = {};
+    return {
+      tool(name, _desc, _schema, fn) { handlers[name] = fn; },
+      call(name, args) { return handlers[name](args); },
+    };
+  }
+
+  const srv40 = makeMockSrv();
+  registerRuleTraceAddTool(srv40);
+  registerNonConformityMotifAddTool(srv40);
+  registerAuditBlockWriteTool(srv40);
+  registerReadmeCountersUpdateTool(srv40);
+
+  // — chorus_rule_trace_add : cas normal ————————————————————————————
+  await testAsync('chorus_rule_trace_add : injection dans EFFET', async () => {
+    const res = await srv40.call('chorus_rule_trace_add', {
+      sandbox: SB_ID, agent: 'agent-accessibilite', rule_id: 'R03', value: 'R03',
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true, `ok false : ${JSON.stringify(body)}`);
+    assert.strictEqual(body.updated, true, 'updated doit être true');
+    const updated = fs.readFileSync(rulePathNoMeta, 'utf8');
+    assert.ok(updated.includes("$f->set('_rule_trace', 'R03');"), '_rule_trace absent du fichier mis à jour');
+  });
+
+  // — chorus_rule_trace_add : idempotent ————————————————————————————
+  await testAsync('chorus_rule_trace_add : already_present (idempotent)', async () => {
+    const res = await srv40.call('chorus_rule_trace_add', {
+      sandbox: SB_ID, agent: 'agent-accessibilite', rule_id: 'R03', value: 'R03',
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true, `ok false : ${JSON.stringify(body)}`);
+    assert.strictEqual(body.updated, false, 'updated doit être false');
+    assert.strictEqual(body.skipped_reason, 'already_present');
+  });
+
+  // — chorus_non_conformity_motif_add : cas normal ───────────────────
+  await testAsync('chorus_non_conformity_motif_add : injection dans EFFET', async () => {
+    const res = await srv40.call('chorus_non_conformity_motif_add', {
+      sandbox: SB_ID, agent: 'agent-accessibilite', rule_id: 'R03',
+      motif: 'Largeur de passage insuffisante',
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true, `ok false : ${JSON.stringify(body)}`);
+    assert.strictEqual(body.updated, true, 'updated doit être true');
+    const updated = fs.readFileSync(rulePathNoMeta, 'utf8');
+    assert.ok(
+      updated.includes("$f->set('non_conformity_motif', 'Largeur de passage insuffisante');"),
+      'non_conformity_motif absent'
+    );
+  });
+
+  // — chorus_non_conformity_motif_add : idempotent ──────────────────
+  await testAsync('chorus_non_conformity_motif_add : already_present (idempotent)', async () => {
+    const res = await srv40.call('chorus_non_conformity_motif_add', {
+      sandbox: SB_ID, agent: 'agent-accessibilite', rule_id: 'R03',
+      motif: 'Largeur de passage insuffisante',
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true);
+    assert.strictEqual(body.updated, false);
+    assert.strictEqual(body.skipped_reason, 'already_present');
+  });
+
+  // — chorus_audit_block_write : cas normal ─────────────────────────
+  await testAsync('chorus_audit_block_write : écriture bloc _audit + atomicité', async () => {
+    const auditBlock = {
+      run: true, timestamp: '2026-12-12T15:00:00Z',
+      comblables: 1, partiels: 0, absents: 0, mappings: 0,
+    };
+    const res = await srv40.call('chorus_audit_block_write', {
+      sandbox: SB_ID, entity: 'batiment40',
+      project_slug: '9876543210', audit_block: auditBlock,
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true, `ok false : ${JSON.stringify(body)}`);
+    assert.strictEqual(body.updated, true);
+    const data = JSON.parse(fs.readFileSync(projPath, 'utf8'));
+    assert.deepStrictEqual(data._audit, auditBlock);
+    // Vérifier qu'aucun fichier .mcp.tmp ne traîne (atomicité)
+    assert.ok(!fs.existsSync(projPath + '.mcp.tmp'), '.mcp.tmp présent après write');
+  });
+
+  // — chorus_readme_counters_update : cas normal ────────────────────
+  await testAsync('chorus_readme_counters_update : seules les lignes compteurs changent', async () => {
+    const res = await srv40.call('chorus_readme_counters_update', {
+      sandbox: SB_ID,
+      deferred_c: 5, deferred_s: 2, coverage_pct: 86,
+      passe_n: 2, sp_status: 'SP1 ATTEINT',
+      coverage_detail: '(43/50 familles)',
+    });
+    const body = JSON.parse(res.content[0].text);
+    assert.strictEqual(body.ok, true, `ok false : ${JSON.stringify(body)}`);
+    assert.strictEqual(body.updated, true);
+    assert.ok(body.counters_updated >= 4, `seulement ${body.counters_updated} ligne(s) patchée(s)`);
+    const updated = fs.readFileSync(readmeCntPath, 'utf8');
+    // Compteurs mis à jour
+    assert.ok(updated.includes('Deferred-C : 5'),       'Deferred-C non mis à jour');
+    assert.ok(updated.includes('Coverage estimée : ~86% (43/50 familles)'), 'Coverage non mis à jour');
+    assert.ok(updated.includes('Passe 2 SP : SP1 ATTEINT'), 'SP non mis à jour');
+    // Contenu non-compteur préservé
+    assert.ok(updated.includes('#+TITLE: Test README'), 'titre effacé — réécriture complète interdite');
+    assert.ok(updated.includes('Sandbox test.'),        'description effacée');
+  });
+
+  // — WIP lock bloque les 4 tools ───────────────────────────────────
+  test('WIP lock : chorus_rule_trace_add bloqué', () => {
+    const wipFile = path.join(sbPath, '.chorus-wip.md');
+    fs.writeFileSync(wipFile, '# WIP\nstatus: IN_PROGRESS\n');
+    try {
+      srv40.call('chorus_rule_trace_add', {
+        sandbox: SB_ID, agent: 'agent-accessibilite', rule_id: 'R03', value: 'R03',
+      }).then(res => {
+        const body = JSON.parse(res.content[0].text);
+        assert.strictEqual(body.error, 'WIP_LOCKED');
+      });
+    } finally {
+      fs.unlinkSync(wipFile);
+    }
+  });
+
+  // — Whitelist violation ───────────────────────────────────────────
+  test('checkWhitelist : rules/<agent>/*.yml accepté', () => {
+    const { checkWhitelist } = require('../mcp/guards');
+    // Ne doit pas lever d'exception
+    checkWhitelist('rules/agent-reaction-feu/R01-test.yml');
+  });
+
+  test('checkWhitelist : README.org accepté', () => {
+    const { checkWhitelist } = require('../mcp/guards');
+    checkWhitelist('README.org');
+  });
+
+  test('checkWhitelist : agent/chorus/agent.org refusé (KB core)', () => {
+    const { checkWhitelist } = require('../mcp/guards');
+    assert.throws(
+      () => checkWhitelist('agent/chorus/agent-pmr.org'),
+      (err) => err.code === 'WHITELIST_VIOLATION'
+    );
+  });
+
+  test('checkWhitelist : Helpers.pm refusé (KB core)', () => {
+    const { checkWhitelist } = require('../mcp/guards');
+    assert.throws(
+      () => checkWhitelist('Helpers.pm'),
+      (err) => err.code === 'WHITELIST_VIOLATION'
+    );
+  });
+
   // ── Résumé ───────────────────────────────────────────────────────────
   teardown();
   console.log(`\n${'─'.repeat(55)}`);
