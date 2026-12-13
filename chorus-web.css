@@ -1565,6 +1565,13 @@ mark.lvl-term-search-hit-active {
 .empty-state .es-title { font-size: 14px; font-weight: 600; color: var(--text-secondary); }
 .empty-state .es-sub { font-size: 12px; margin-top: 4px; }
 
+/* WEB-051 — Glossaire termes métier */
+[data-glossary-term] {
+  text-decoration: underline dotted var(--text-muted);
+  cursor: help;
+  position: relative;
+}
+
 /* WEB-052 — Centre de tâches */
 #task-center-panel {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 300;

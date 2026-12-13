@@ -2090,7 +2090,7 @@ function renderGlobalDashboard() {
         <div class="sb-ov-stats">
           <div class="sb-ov-stat">
             <div class="sov-val">${sb.projects_imported}<span style="font-size:12px;color:var(--text-muted)">/${sb.projects_total}</span></div>
-            <div class="sov-key">Imported</div>
+            <div class="sov-key">Importés</div>
           </div>
           <div class="sb-ov-stat">
             <div class="sov-val">${compAvgHtml}</div>
@@ -2672,7 +2672,7 @@ function projCard(p) {
             <div class="pc-name">${typeIcons[p.type] || '📁'} ${p.name}</div>
             <div class="pc-id">${p.id}</div>
           </div>
-          <span class="badge pending">Not imported</span>
+          <span class="badge pending">Non importé</span>
         </div>
         <div class="pc-actions">
           <button class="btn btn-ghost btn-sm" onclick="${sp}quickImport('${p.id}')">↑ Import</button>
@@ -2695,7 +2695,7 @@ function projCard(p) {
         </div>
         <div style="display:flex;gap:4px;align-items:center">
           ${auditBadge}
-          <span class="badge imported">✓ Imported</span>
+          <span class="badge imported">✓ Importé</span>
         </div>
       </div>
       <div class="pc-meta" style="display:flex;gap:12px">
@@ -2740,7 +2740,7 @@ function projRow(p) {
       <div class="proj-row not-imported" style="cursor:pointer" onclick="selectProject('${p.id}')">
         <span class="pr-name">${icon} ${p.name}</span>
         <span class="pr-id">${p.id}</span>
-        <span class="pr-meta"><span class="badge pending">Not imported</span></span>
+        <span class="pr-meta"><span class="badge pending">Non importé</span></span>
         <span class="pr-actions">
           <button class="btn btn-ghost btn-sm" onclick="${sp}quickImport('${p.id}')">↑ Import</button>
         </span>
