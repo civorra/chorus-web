@@ -7,14 +7,53 @@ Sans flag, génère **et** exécute les deux types si applicables.
 
 ---
 
-## Phase 0 — Lecture du ticket
+## Phase 0 — Lecture du ticket et parsing du plan de tests
 
-1. `eca__read_file` sur `$WIP/webapp/WEB-NNN.org` (ou entrée dans `webapp.org` si pas de fichier dédié).
-2. Identifier le **type de changement** :
-   - **Backend** (routes Express, MCP tools, parsers, scanner) → unit test obligatoire
-   - **Frontend** (UI, DOM, flux SSE, terminal ECA) → E2E Playwright obligatoire
-   - **Les deux** → les deux (défaut sans flag)
-3. Vérifier qu'un fichier de test n'existe **pas déjà** pour ce ticket avant toute création.
+### 0.1 — Lecture du ticket
+
+`eca__read_file` sur `$WIP/webapp/WEB-NNN.org` (ou entrée dans `webapp.org` si pas de fichier dédié).
+
+### 0.2 — Extraction du plan `** Acceptance tests`
+
+Chercher la section `** Acceptance tests` dans le contenu lu.
+
+**Format attendu :**
+```
+** Acceptance tests
+   - [unit] T01 — <description> → <comportement attendu>
+   - [E2E]  T02 — <description>
+                  assert: evaluate(() => …)
+   - [E2E]  T03 — <description>
+                  assert: waitForFunction(…)
+```
+
+**Parser chaque ligne** commençant par `- [unit]` ou `- [E2E]` :
+
+| Champ extrait | Source |
+|---|---|
+| `type` | `unit` ou `E2E` |
+| `id` | `TNN` (ex. `T01`, `T12`) |
+| `description` | texte après le tiret |
+| `assert` | ligne `assert:` suivante si présente (optionnel) |
+
+Construire la **liste ordonnée des cas** :
+```
+plan = [
+  { id: 'T01', type: 'unit', desc: '…', assert: null },
+  { id: 'T02', type: 'E2E',  desc: '…', assert: 'evaluate(() => …)' },
+  …
+]
+```
+
+> **Si la section `** Acceptance tests` est absente** : fallback — inférer le type depuis la
+> description du ticket (Backend → unit, Frontend/UI → E2E, les deux → les deux).
+> Signaler : `⚠️ Aucun plan Acceptance tests — génération par inférence.`
+
+### 0.3 — Vérifications préalables
+
+- **`--run-only`** : ne pas créer de fichier, exécuter les fichiers existants et aller directement en Phase 3.
+- Vérifier qu'aucun fichier `test/WEB-NNN-<slug>.unit.js` / `.e2e.js` n'existe déjà — si oui, demander confirmation avant écrasement.
+- Déduire `<slug>` depuis le titre du ticket (minuscules, tirets, max 4 mots).
 
 ---
 
@@ -206,18 +245,51 @@ Afficher le résultat complet dans la réponse ECA (lignes ✅/❌ + total).
 
 ## Phase 4 — Gate acceptance & mise à jour ticket
 
-**Critères DONE obligatoires :**
+### 4.1 — Cross-check plan → tests générés
+
+Si un plan `** Acceptance tests` a été parsé en Phase 0, vérifier que **chaque TNN du plan a une fonction de test correspondante** dans le(s) fichier(s) générés.
+
+Algorithme :
+```
+pour chaque { id, type } dans plan :
+  fichier_cible = (type === 'unit') ? '*.unit.js' : '*.e2e.js'
+  présent = fichier contient "id + ' — '"  (ex. "T01 — ")
+  si !présent → ⚠️ MANQUANT
+```
+
+Afficher le bilan avant exécution :
+```
+📋 Plan vs génération :
+  T01 [unit] ✅ généré
+  T02 [E2E]  ✅ généré
+  T03 [E2E]  ⚠️ MANQUANT — ajouter avant d'exécuter
+```
+
+⛔ Ne pas déclarer DONE si un TNN du plan est manquant.
+
+### 4.2 — Critères DONE obligatoires
+
 - [ ] Tous les tests passent (`0 ❌`)
+- [ ] Tous les TNN du plan ont un test généré (cross-check 4.1 propre)
 - [ ] Aucun `take_screenshot` dans le fichier E2E (sauf commentaire explicite)
 - [ ] Teardown propre — aucun fichier `/tmp/chorus-test-WEB-NNN` résiduel
 - [ ] Fichier(s) de test inclus dans le même commit que la feature
 
-**Mise à jour `webapp.org` :**
-Ajouter dans le bloc `:PROPERTIES:` du ticket :
+### 4.3 — Mise à jour `webapp.org`
+
+Ajouter dans le bloc `:PROPERTIES:` du ticket, **en remplaçant** l'éventuel `:TESTS:` existant :
+
 ```
-:TESTS: N/N ✅ — T01 <desc> · T02 <desc> · …
+:TESTS: N/N ✅ — T01 ✅ T02 ✅ T03 ✅ …
 ```
 
-> Si la webapp n'est **pas accessible** (`ECONNREFUSED` sur `:3000`) : signaler
+Format en cas d'échec partiel :
+```
+:TESTS: 4/5 ❌ — T01 ✅ T02 ✅ T03 ✅ T04 ✅ T05 ❌ (<raison courte>)
+```
+
+Puis `emacsclient revert-buffer` sur `webapp.org`.
+
+> **Webapp inaccessible** (`ECONNREFUSED` sur `:3000`) : signaler
 > `⚠️ webapp inaccessible — tests E2E ignorés, unit tests exécutés seuls.`
-> et ne pas bloquer sur les E2E.
+> Les TNN `[E2E]` sont marqués `⏭ skipped` (non bloquants si webapp down).

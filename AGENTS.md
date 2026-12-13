@@ -17,6 +17,37 @@
 - **ECA integration:** remote eca-server via HTTPS + SSE (`eca-client.js`)
 - **Commits:** conventional format (`type(scope): message`)
 
+## Template ticket WEB (`$WIP/webapp/WEB-NNN.org`)
+
+```org
+#+TITLE: WEB-NNN — <titre>
+#+CUSTOM_ID: WEB-NNN
+#+DATE: YYYY-MM-DD
+
+* TODO [#A] WEB-NNN — <titre>
+:PROPERTIES:
+:CUSTOM_ID: WEB-NNN
+:DATE: YYYY-MM-DD
+:END:
+
+<Description du problème ou de la feature — 2-4 lignes.>
+
+** Acceptance tests
+   - [unit] T01 — <description du cas nominal> → <comportement attendu>
+   - [unit] T02 — <description du cas d'erreur> → <code HTTP ou exception>
+   - [E2E]  T03 — <description du comportement UI>
+                  assert: evaluate(() => document.querySelector(…))
+   - [E2E]  T04 — <description état après reload / async>
+                  assert: waitForFunction(() => …)
+```
+
+**Règles :**
+- Section `** Acceptance tests` **obligatoire** pour tout ticket modifiant backend ou frontend.
+- `[unit]` = testable sans browser (route, MCP tool, parser, guard).
+- `[E2E]` = requiert Playwright + webapp running ; préciser `assert:` si l'assertion est non triviale.
+- `TNN` séquentiel depuis T01 — reporté tel quel dans `:TESTS:` à la clôture.
+- Exceptions autorisées sans plan : corrections CSS/typo, refactorisations internes sans changement de comportement observable.
+
 ## `agent/` — commit rules
 
 - `agent/skills/` — **must be committed**: versioned skills
