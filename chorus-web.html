@@ -33,6 +33,10 @@
 <div id="app">
   <!-- Topbar -->
   <header id="topbar">
+    <!-- WEB-048 : bouton hamburger (mobile uniquement) -->
+    <button class="menu-hamburger" id="menu-hamburger" aria-label="Ouvrir le menu de navigation"
+            aria-expanded="false" aria-controls="sidebar"
+            onclick="toggleSidebarDrawer()">☰</button>
     <div class="logo" onclick="goHome()" title="Retour à l'accueil" style="cursor:pointer">CHORUS<span>/web</span></div>
     <div class="breadcrumb" id="breadcrumb">
       <span id="bc-sandbox" style="cursor:pointer" onclick="bcGoSandbox()">Dashboard</span>
@@ -68,8 +72,10 @@
   </header>
 
   <div id="main">
+    <!-- WEB-048 : overlay backdrop pour le tiroir mobile -->
+    <div id="sidebar-backdrop" onclick="closeSidebarDrawer()"></div>
     <!-- Sidebar -->
-    <nav id="sidebar">
+    <nav id="sidebar" role="navigation" aria-label="Liste des sandboxes">
       <div class="sidebar-section">
         <div class="sidebar-label" style="display:flex;align-items:center">
           <span style="flex:1">Sandboxes</span>

@@ -10601,6 +10601,43 @@ function exportSettingsJSON() {
   a.click();
 }
 
+// ─── WEB-048 : HAMBURGER + SIDEBAR DRAWER ────────────────────
+function toggleSidebarDrawer() {
+  const sidebar  = document.getElementById('sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const hamburger = document.getElementById('menu-hamburger');
+  if (!sidebar) return;
+  const isOpen = sidebar.classList.contains('sidebar-open');
+  if (isOpen) closeSidebarDrawer();
+  else {
+    sidebar.classList.add('sidebar-open');
+    backdrop?.classList.add('open');
+    hamburger?.setAttribute('aria-expanded', 'true');
+  }
+}
+
+function closeSidebarDrawer() {
+  const sidebar  = document.getElementById('sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const hamburger = document.getElementById('menu-hamburger');
+  sidebar?.classList.remove('sidebar-open');
+  backdrop?.classList.remove('open');
+  hamburger?.setAttribute('aria-expanded', 'false');
+}
+
+// Fermer le tiroir quand un sandbox est sélectionné (mobile UX)
+const _origSelectSandbox = typeof selectSandbox !== 'undefined' ? selectSandbox : null;
+(function _patchSelectSandboxForDrawer() {
+  document.addEventListener('DOMContentLoaded', () => {
+    // fermer le drawer sur clic sidebar-item (mobile)
+    document.getElementById('sidebar')?.addEventListener('click', (e) => {
+      if (e.target.closest('.sidebar-item, .sandbox-item')) {
+        closeSidebarDrawer();
+      }
+    });
+  });
+})();
+
 // ─── WEB-046 : visibilitychange — refresh projet courant ──────
 (function _registerVisibilityRefresh() {
   const DEBOUNCE_MS = 5000; // 5 secondes
