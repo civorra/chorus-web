@@ -67,6 +67,16 @@
       </div>
     </div>
     <div id="eca-active-terminals-panel" hidden></div>
+    <!-- WEB-052 : centre de tâches -->
+    <div style="position:relative;margin-left:8px">
+      <button class="svc-pill" id="task-center-badge" hidden
+              onclick="toggleTaskCenter()" title="Centre de tâches — opérations en cours"
+              aria-label="Centre de tâches" style="cursor:pointer">
+        <div class="svc-dot" style="background:var(--accent,#4A9EFF);animation:pulse 2s infinite"></div>
+        <span id="task-center-count"></span>
+      </button>
+      <div id="task-center-panel" hidden></div>
+    </div>
     <div class="engine-badge" id="engine-badge" style="margin-left:8px" title="Chargement…">engine … · …</div>
     <button onclick="openSettings()" title="Configuration" aria-label="Configuration" style="margin-left:10px;background:none;border:1px solid var(--border);border-radius:6px;color:var(--text-secondary);cursor:pointer;padding:4px 8px;font-size:15px;line-height:1;display:flex;align-items:center" onmouseover="this.style.borderColor='var(--accent)';this.style.color='var(--accent)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-secondary)'">⚙️</button>
   </header>

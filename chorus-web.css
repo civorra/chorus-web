@@ -1565,6 +1565,40 @@ mark.lvl-term-search-hit-active {
 .empty-state .es-title { font-size: 14px; font-weight: 600; color: var(--text-secondary); }
 .empty-state .es-sub { font-size: 12px; margin-top: 4px; }
 
+/* WEB-052 — Centre de tâches */
+#task-center-panel {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 300;
+  min-width: 280px; max-width: 400px;
+  background: var(--bg-secondary, #161b22); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  padding: 8px;
+}
+.task-center-item {
+  padding: 8px 10px; border-radius: 6px; margin-bottom: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-primary, #0d1117);
+}
+.task-center-item.running { border-color: var(--accent, #4A9EFF); }
+.task-center-item.waiting { border-color: var(--warn, #FF9F0A); }
+.task-center-item.done    { opacity: .6; }
+.tc-item-cmd {
+  font-size: 11px; font-family: 'JetBrains Mono', monospace;
+  color: var(--text-secondary); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; margin-bottom: 3px;
+}
+.task-duration {
+  font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums;
+}
+.task-waiting-input {
+  margin-top: 4px; font-size: 11px; color: var(--warn, #FF9F0A); font-weight: 600;
+}
+.tc-status-done {
+  margin-top: 4px; font-size: 11px; color: var(--success, #30D158);
+}
+.tc-empty {
+  font-size: 12px; color: var(--text-muted); padding: 6px 4px; text-align: center;
+}
+
 /* WEB-049 — Onboarding checklist (sandbox vide) */
 .btn-primary-action { font-size: 13px; padding: 8px 20px; }
 .onboarding-checklist {

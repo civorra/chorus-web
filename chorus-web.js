@@ -5563,6 +5563,107 @@ function openEcaSessionForProject() {
 let _lvlTermCtx = null;
 // Chronomètre par tâche : taskId → { startedAt: ms, completedAt?: ms }
 let _taskTimers  = new Map();
+
+// ─── TASK CENTER (WEB-052) ────────────────────────────────────────────────
+// Tracks active / recently completed terminal operations.
+// _tasks : Map<id, { id, cmd, startTs, done, waiting, elapsed, _timer, _interval }>
+const TaskCenter = (() => {
+  const _tasks = new Map();
+  const SHOW_DELAY_MS = 10_000; // show item after 10s of operation
+
+  function _render() {
+    const list   = document.getElementById('task-center-panel');
+    const badge  = document.getElementById('task-center-badge');
+    const countEl = document.getElementById('task-center-count');
+    if (!list) return;
+
+    const tasks  = [..._tasks.values()];
+    const active = tasks.filter(t => !t.done);
+
+    if (badge) {
+      badge.hidden = active.length === 0;
+      if (countEl) countEl.textContent = active.length === 1 ? '1 tâche' : `${active.length} tâches`;
+    }
+
+    if (tasks.length === 0) {
+      list.innerHTML = '<div class="tc-empty">Aucune opération en cours</div>';
+      return;
+    }
+
+    list.innerHTML = tasks.map(t => {
+      const dur = t.elapsed != null ? `${t.elapsed}s` : `${Math.round((Date.now() - t.startTs) / 1000)}s`;
+      return `
+        <div class="task-center-item ${t.waiting ? 'waiting' : t.done ? 'done' : 'running'}"
+             data-task-id="${escapeHtml(t.id)}">
+          <div class="tc-item-cmd" title="${escapeHtml(t.cmd || '')}">${escapeHtml((t.cmd || '…').slice(0, 60))}</div>
+          <div class="task-duration">${dur}</div>
+          ${t.waiting ? `<div class="task-waiting-input">⏸ En attente de réponse</div>` : ''}
+          ${t.done   ? `<div class="tc-status-done">✅ Terminé</div>` : ''}
+        </div>`;
+    }).join('');
+  }
+
+  function register(id, cmd) {
+    if (!id) return;
+    _tasks.set(id, {
+      id, cmd: cmd || '…', startTs: Date.now(),
+      done: false, waiting: false, elapsed: null,
+      _timer: null, _interval: null,
+    });
+    // Show the item after SHOW_DELAY_MS
+    const entry = _tasks.get(id);
+    entry._timer = setTimeout(() => { if (_tasks.has(id)) _render(); }, SHOW_DELAY_MS);
+    // Update duration live every second (once shown)
+    entry._interval = setInterval(() => { if (_tasks.has(id) && !_tasks.get(id).done) _render(); }, 1000);
+  }
+
+  function complete(id, elapsed) {
+    const t = _tasks.get(id);
+    if (!t) return;
+    clearTimeout(t._timer);
+    clearInterval(t._interval);
+    t.done = true; t.elapsed = elapsed; t.waiting = false;
+    // Update document title for 5s
+    const orig = document.title.replace(/^[✅⚠️]\s*/, '');
+    document.title = `✅ ${orig}`;
+    setTimeout(() => { document.title = orig; }, 5000);
+    _render();
+    // Remove entry after 15s
+    setTimeout(() => { _tasks.delete(id); _render(); }, 15_000);
+  }
+
+  function setWaiting(id, question) {
+    const t = _tasks.get(id);
+    if (!t) return;
+    clearTimeout(t._timer); // show immediately
+    t.waiting = true; t.question = question || '';
+    _render();
+  }
+
+  function clearWaiting(id) {
+    const t = _tasks.get(id);
+    if (!t) return;
+    t.waiting = false;
+    _render();
+  }
+
+  // For testing: bypass the SHOW_DELAY_MS timer and immediately render.
+  function forceShow(id) {
+    const t = _tasks.get(id);
+    if (!t) return;
+    clearTimeout(t._timer);
+    _render();
+  }
+
+  return { register, complete, setWaiting, clearWaiting, forceShow };
+})();
+
+function toggleTaskCenter() {
+  const panel = document.getElementById('task-center-panel');
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+}
+// ─────────────────────────────────────────────────────────────────────────
 let _lvlTermHistory = [];
 let _lvlTermStartTs = 0;   // timestamp de début de la requête courante
 let _lvlTermHistIdx = -1;
@@ -6696,6 +6797,7 @@ async function levelTerminalExec(cmd) {
 
   _lvlTermLastCmd = cmd;
   _lvlTermStartTs = Date.now();
+  TaskCenter.register(_lvlTermSessionId, cmd); // WEB-052
 
   // Spinner animé + timer
   const thinking = document.createElement('div');
@@ -6817,6 +6919,7 @@ async function levelTerminalExec(cmd) {
           } else if (evt === 'ask') {
             ensureThinkingRemoved();
             replyLine = null; // nouvelle réponse après la question
+            TaskCenter.setWaiting(_lvlTermSessionId, data.question || ''); // WEB-052
             lvlTermAskUser(ctx, data.question || '', data.toolId, data.isApproval, data.options, data.autoSelectAfterSeconds || null);
 
           } else if (evt === 'thesaurus-restart') {
@@ -6891,6 +6994,7 @@ async function levelTerminalExec(cmd) {
               if (replyContent) replyContent.appendChild(replySep);
             }
             const elapsed = Math.round((Date.now() - _lvlTermStartTs) / 1000);
+            TaskCenter.complete(_lvlTermSessionId, elapsed); // WEB-052
             const doneLine = lvlTermAppend(`✅ Terminé (${elapsed}s)`, 'ok done-badge');
             if (_lvlTermLastCmd) {
               const retryBtn = document.createElement('button');
@@ -6984,6 +7088,7 @@ async function levelTerminalExec(cmd) {
       // (e.g. network cut, server crash). End is signalled anyway.
       if (!doneShown) {
         const elapsed = Math.round((Date.now() - _lvlTermStartTs) / 1000);
+        TaskCenter.complete(_lvlTermSessionId, elapsed); // WEB-052
         lvlTermResetAskBanner();
         lvlTermAppend(`⏸ Session terminée (${elapsed}s)`, 'dim done-badge');
         doneShown = true;
@@ -7278,6 +7383,7 @@ function lvlTermAskUser(ctx, question, toolId, isApproval = false, options = [],
 /** Réinitialise la bannière "En attente" et le titre du terminal.
  *  Appelée à la fin de chaque session (event:done, stop, error). */
 function lvlTermResetAskBanner() {
+  TaskCenter.clearWaiting(_lvlTermSessionId); // WEB-052
   const banner = document.getElementById('lvl-term-ask-banner');
   if (banner) banner.hidden = true;
   const title = document.getElementById('lvl-term-title');
