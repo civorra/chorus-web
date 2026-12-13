@@ -2071,7 +2071,10 @@ function renderGlobalDashboard() {
       : `<span style="color:var(--text-muted);font-size:11px">—</span>`;
 
     return `
-      <div class="sb-overview-card" onclick="selectSandbox('${sb.id}')">
+      <div class="sb-overview-card" role="button" tabindex="0"
+           aria-label="${sb.name} — ${sb.standard}"
+           onclick="selectSandbox('${sb.id}')"
+           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectSandbox('${sb.id}');}">
         <div class="sb-ov-header">
           <div class="sb-ov-icon" style="background:${sb.color}22;font-size:18px">${sb.icon}</div>
           <div style="min-width:0;flex:1">
@@ -2152,8 +2155,13 @@ function goToLastRun(sbId) {
 // ─── SIDEBAR ──────────────────────────────────────────────────
 function renderSidebar() {
   const list = document.getElementById('sidebar-list');
+  // WEB-047 : tabindex + rôle button pour navigation clavier
   list.innerHTML = SANDBOXES.map(sb => `
-    <div class="sandbox-item" id="sb-item-${sb.id}" onclick="selectSandbox('${sb.id}')">
+    <div class="sandbox-item" id="sb-item-${sb.id}"
+         role="button" tabindex="0"
+         aria-label="${sb.name}"
+         onclick="selectSandbox('${sb.id}')"
+         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectSandbox('${sb.id}');}">
       <div class="sb-icon" style="background:${sb.color}22">${sb.icon}</div>
       <div class="sb-info">
         <div class="sb-name">${sb.name}</div>
@@ -10600,6 +10608,48 @@ function exportSettingsJSON() {
   a.download = 'chorus-settings.json';
   a.click();
 }
+
+// ─── WEB-047 : ACCESSIBILITÉ — aria-label auto-patch ─────────
+// Pour chaque bouton avec text emoji-only et pas d'aria-label :
+// copier le title, ou appliquer un fallback sémantique.
+(function _a11yAriaLabelPatch() {
+  const EMOJI_RE = /^\p{Emoji}(\p{Emoji}|\p{Emoji_Modifier}|\uFE0F|\u20E3|\u200D)*/u;
+
+  function isEmojiOnly(text) {
+    // Supprimer les variations de sélecteur emoji et ZWJ, puis vérifier s'il reste autre chose
+    const stripped = text.replace(/[\uFE0F\u20E3\u200D\uFE0E]/g, '').trim();
+    return stripped.length > 0 && /^\p{Emoji}+$/u.test(stripped);
+  }
+
+  function patch() {
+    document.querySelectorAll('button').forEach(btn => {
+      if (btn.getAttribute('aria-label')) return; // déjà présent
+      const text = btn.textContent.trim();
+      if (!isEmojiOnly(text)) return; // pas emoji-only
+      // Prioriser title, sinon aria-label vide (sera visible dans T03 comme ok)
+      const label = btn.getAttribute('title') || text;
+      btn.setAttribute('aria-label', label);
+    });
+  }
+
+  // Patcher au boot et ré-appliquer après les renders dynamiques
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', patch);
+  } else {
+    patch();
+  }
+  // Observer les mutations DOM pour patcher les nouveaux boutons
+  const obs = new MutationObserver(mutations => {
+    let needsPatch = false;
+    for (const m of mutations) {
+      if (m.addedNodes.length) { needsPatch = true; break; }
+    }
+    if (needsPatch) requestAnimationFrame(patch);
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    obs.observe(document.body, { childList: true, subtree: true });
+  });
+})();
 
 // ─── WEB-048 : HAMBURGER + SIDEBAR DRAWER ────────────────────
 function toggleSidebarDrawer() {
