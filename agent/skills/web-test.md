@@ -1,9 +1,11 @@
 # Skill : web-test
 
 **Trigger :** `web-test WEB-NNN [--unit|--e2e|--all] [--headless] [--run-only]`
+**Trigger :** `web-test --regression` — lance uniquement la suite de régression générique
 **Agent :** `code`
 **Usage :** gate d'acceptance finale avant `DONE` sur tout ticket WEB.
 Sans flag, génère **et** exécute les deux types si applicables.
+Avec `--all` : exécute les tests ticket **puis** la suite de régression générique (Phase 3.5).
 
 ---
 
@@ -243,6 +245,56 @@ Afficher le résultat complet dans la réponse ECA (lignes ✅/❌ + total).
 
 ---
 
+## Phase 3.5 — Suite de régression générique (déclenchée par `--all`)
+
+> ⛔ Cette phase est **automatique** après `--all` dès que les tests ticket passent à `0 ❌`.
+> Elle ne s'exécute **pas** avec `--unit` ou `--e2e` seuls.
+> Elle peut aussi être lancée seule via `web-test --regression`.
+
+### Prérequis
+
+- Webapp accessible sur `:3000` (sinon : `⚠️ régression ignorée — webapp inaccessible`).
+- Fichier `test/regression-suite.e2e.js` présent dans le dépôt webapp.
+  Si absent : `⚠️ test/regression-suite.e2e.js introuvable — créer via WEB-053.`
+
+### Exécution
+
+```bash
+node test/regression-suite.e2e.js
+# (toujours headless — le flag --headless est implicite dans le fichier)
+```
+
+### Comportement de la suite
+
+La suite est **100% dynamique** : elle sélectionne automatiquement le premier sandbox
+disponible dans la webapp qui possède au moins un `run-report` et un `project-import` JSON.
+Si aucun sandbox éligible n'est trouvé, la suite se termine en `⏭ SKIP` — **non bloquant**.
+
+Groupes de tests couverts :
+
+| Groupe | Vue | Ce qui est vérifié |
+|---|---|---|
+| G1 | Homepage | cards count = `chorus_scan_all.length` · nom sandbox correct |
+| G2 | Vue sandbox | badge `rules_count` · agents count — cohérents avec `chorus_sandbox_detail` |
+| G3 | Vue corpus | onglets Règles / Agents / Tests · panneaux règle + org non vides |
+| G4 | Vue entity | project count = `chorus_project_list.length` |
+| G5 | Vue projet | Aperçu (compteurs `_audit`) · Rapport (table ≥1 ligne + col STATUT) · Thésaurus (entries > 0) |
+
+### Gate
+
+```
+Si exit code ≠ 0 (au moins 1 ❌) :
+  → Afficher : ❌ RÉGRESSION DÉTECTÉE — DONE bloqué.
+  → NE PAS passer le ticket DONE.
+  → Lister les tests ❌ et demander correction avant de relancer.
+
+Si exit code = 0 (tout ✅ ou ⏭ SKIP) :
+  → Afficher : ✅ Aucune régression détectée.
+  → Continuer vers Phase 4.
+```
+
+---
+
 ## Phase 4 — Gate acceptance & mise à jour ticket
 
 ### 4.1 — Cross-check plan → tests générés
@@ -269,8 +321,9 @@ Afficher le bilan avant exécution :
 
 ### 4.2 — Critères DONE obligatoires
 
-- [ ] Tous les tests passent (`0 ❌`)
+- [ ] Tous les tests ticket passent (`0 ❌`)
 - [ ] Tous les TNN du plan ont un test généré (cross-check 4.1 propre)
+- [ ] Suite de régression générique : `0 ❌` (Phase 3.5) — ou `⏭ SKIP` si webapp sans données
 - [ ] Aucun `take_screenshot` dans le fichier E2E (sauf commentaire explicite)
 - [ ] Teardown propre — aucun fichier `/tmp/chorus-test-WEB-NNN` résiduel
 - [ ] Fichier(s) de test inclus dans le même commit que la feature
