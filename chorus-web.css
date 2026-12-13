@@ -1565,6 +1565,38 @@ mark.lvl-term-search-hit-active {
 .empty-state .es-title { font-size: 14px; font-weight: 600; color: var(--text-secondary); }
 .empty-state .es-sub { font-size: 12px; margin-top: 4px; }
 
+/* WEB-049 — Onboarding checklist (sandbox vide) */
+.btn-primary-action { font-size: 13px; padding: 8px 20px; }
+.onboarding-checklist {
+  margin-top: 20px; text-align: left; width: 100%; max-width: 440px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.onboarding-step {
+  display: flex; align-items: flex-start; gap: 10px;
+  font-size: 12px; color: var(--text-secondary);
+  padding: 6px 10px; border-radius: 6px;
+  background: var(--bg-secondary, rgba(255,255,255,.04));
+  border: 1px solid var(--border);
+}
+.onboarding-step .os-num {
+  flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--accent); color: #fff;
+  font-size: 10px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+}
+.onboarding-step .os-label { flex: 1; line-height: 1.4; }
+.onboarding-step code { font-size: 10px; }
+
+/* WEB-049 — Service cause/action (services modal diagnostic) */
+.svc-status-row { padding: 10px 0 6px; }
+.service-cause {
+  font-size: 12px; color: var(--warn, #FF9F0A); font-weight: 600;
+  margin-bottom: 6px;
+}
+.service-action {
+  font-size: 12px; color: var(--text-secondary); line-height: 1.5;
+}
+
 /* Spinner */
 @keyframes spin { to { transform: rotate(360deg); } }
 .spinner {

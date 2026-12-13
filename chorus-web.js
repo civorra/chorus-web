@@ -725,8 +725,8 @@ function renderProjectPage(proj, entLabel) {
   btnReimport.style.display = proj.state !== 'available' ? '' : 'none';
 
   // ── KPI cards ─────────────────────────────────────────────────
-  document.getElementById('pv-kpi-frames').textContent    = proj.frames ?? '—';
-  document.getElementById('pv-kpi-frames-sub').textContent = proj.frames ? 'corpus frames' : '';
+  document.getElementById('pv-kpi-frames').textContent    = proj.frames ?? '0';
+  document.getElementById('pv-kpi-frames-sub').textContent = proj.frames ? 'corpus frames' : 'Lancer ▶ Pipeline';
   // KPI "Non conformes" — lu depuis reportData.nonConformes (direct, pas de back-calcul)
   // Le back-calcul (frames - round(compliance% × frames)) était incorrect : il incluait
   // les éléments _a_confirmer dans les non-conformes (ex: 47+4+5=56 frames, 84% → 9 au
@@ -738,9 +738,9 @@ function renderProjectPage(proj, entLabel) {
     document.getElementById('pv-kpi-nonconf').style.color       = ncColor;
     document.getElementById('pv-kpi-nonconf-sub').textContent   = nonconf === 0 ? 'tout conforme ✓' : `sur ${proj.frames} exigences`;
   } else {
-    document.getElementById('pv-kpi-nonconf').textContent       = '—';
+    document.getElementById('pv-kpi-nonconf').textContent       = '0';
     document.getElementById('pv-kpi-nonconf').style.color       = 'var(--text-muted)';
-    document.getElementById('pv-kpi-nonconf-sub').textContent   = 'aucun run';
+    document.getElementById('pv-kpi-nonconf-sub').textContent   = 'Lancer ▶ Pipeline';
   }
 
   // KPI "À confirmer" — éléments _a_confirmer du dernier run
@@ -753,9 +753,9 @@ function renderProjectPage(proj, entLabel) {
     aConfEl.style.color     = nAConf > 0 ? 'var(--warn)' : 'var(--success)';
     aConfSub.textContent    = nAConf === 0 ? 'tout résolu ✓' : `élément${nAConf > 1 ? 's' : ''} incertain${nAConf > 1 ? 's' : ''}`;
   } else {
-    aConfEl.textContent     = '—';
+    aConfEl.textContent     = '0';
     aConfEl.style.color     = 'var(--text-muted)';
-    aConfSub.textContent    = 'aucun run';
+    aConfSub.textContent    = 'Lancer ▶ Pipeline';
   }
 
   // KPI "Dernier run" — date + verdict SOLVED/FAILED
@@ -773,9 +773,9 @@ function renderProjectPage(proj, entLabel) {
     document.getElementById('pv-kpi-lastrun').style.color     = 'var(--text-secondary)';
     document.getElementById('pv-kpi-lastrun-sub').textContent = '';
   } else {
-    document.getElementById('pv-kpi-lastrun').textContent     = '—';
+    document.getElementById('pv-kpi-lastrun').textContent     = 'Jamais';
     document.getElementById('pv-kpi-lastrun').style.color     = 'var(--text-muted)';
-    document.getElementById('pv-kpi-lastrun-sub').textContent = 'jamais lancé';
+    document.getElementById('pv-kpi-lastrun-sub').textContent = 'Lancer ▶ Pipeline';
   }
 
   // ── Reset tabs ────────────────────────────────────────────────
@@ -2334,12 +2334,35 @@ function renderProjectsTab() {
   if (projs.length === 0) {
     const ctx0 = entities[0];
     const entityPathEx = ctx0 ? `$workspace/${sbId}/${ctx0.path}/` : `$workspace/${sbId}/workspace/default/`;
+    const sbIdSafe = escapeHtml(sbId);
     document.getElementById('imported-list').innerHTML = `
-      <div class="empty-state" style="padding:36px 0 20px">
+      <div class="empty-state es-onboarding" style="padding:36px 0 20px">
         <div class="es-icon">📭</div>
         <div class="es-title">Sandbox vide</div>
-        <div class="es-sub">Aucun projet dans ce sandbox pour l'instant.</div>
-        <div class="es-sub" style="margin-top:6px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-muted)">${entityPathEx}</div>
+        <div class="es-sub">Commencez par importer votre corpus et configurer la base de connaissances.</div>
+        <button class="btn btn-primary btn-primary-action" style="margin-top:16px"
+                onclick="openLevelTerminal('sandbox', {sbId:'${sbIdSafe}'})">
+          ▶ Importer un projet
+        </button>
+        <div class="onboarding-checklist">
+          <div class="onboarding-step" data-step="1">
+            <span class="os-num">1</span>
+            <span class="os-label">Corpus — convertir vos documents via <code>chorus-pdf</code> / <code>chorus-word</code></span>
+          </div>
+          <div class="onboarding-step" data-step="2">
+            <span class="os-num">2</span>
+            <span class="os-label">Feed — modéliser la base de connaissances avec <code>chorus-feed</code></span>
+          </div>
+          <div class="onboarding-step" data-step="3">
+            <span class="os-num">3</span>
+            <span class="os-label">Import — aligner un projet documentaire avec <code>chorus-import-project</code></span>
+          </div>
+          <div class="onboarding-step" data-step="4">
+            <span class="os-num">4</span>
+            <span class="os-label">Run — lancer le pipeline de conformité avec <code>chorus-check</code></span>
+          </div>
+        </div>
+        <div style="margin-top:12px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-muted)">${entityPathEx}</div>
       </div>`;
     document.getElementById('available-list').innerHTML = '';
     return;
@@ -10133,29 +10156,57 @@ async function refreshEngineBadge() {
       fetch(`${API}/api/eca/health`).then(r => r.json()).catch(() => ({ ok: false })),
     ]);
 
-    const version = vRes.version || '?';
+    const version = vRes.version || null;
+    const verLabel = version ? ` v${version}` : '';
     let state, label;
     if (!vRes.engineOk) {
-      state = 'offline'; label = `engine v${version} · OFFLINE`;
+      state = 'offline'; label = `engine${verLabel} · OFFLINE`;
     } else if (!hRes.ok) {
-      state = 'degraded'; label = `engine v${version} · DEGRADED`;
+      state = 'degraded'; label = `engine${verLabel} · DEGRADED`;
     } else {
-      state = ''; label = `engine v${version} · LIVE`;
+      state = ''; label = `engine${verLabel} · LIVE`;
     }
 
     badge.className = 'engine-badge' + (state ? ' ' + state : '');
     badge.textContent = label;
     badge.title = [
-      `Chorus::Engine ${version}`,
+      version ? `Chorus::Engine ${version}` : 'Chorus::Engine (version inconnue)',
       vRes.installedAt ? `installé le ${new Date(vRes.installedAt).toLocaleString('fr-FR')}` : null,
       vRes.error ? `⚠ ${vRes.error}` : null,
       !hRes.ok ? 'eca-server injoignable' : null,
     ].filter(Boolean).join(' · ');
+    _updateServiceStatusDetail(state, vRes, hRes, null);
   } catch (e) {
     badge.className = 'engine-badge offline';
-    badge.textContent = 'engine ? · OFFLINE';
+    badge.textContent = 'engine · OFFLINE';
     badge.title = `Erreur de vérification : ${e.message}`;
+    _updateServiceStatusDetail('offline', null, null, e.message);
   }
+}
+
+// Populates the diagnostic section of the services modal when a service is degraded/offline.
+function _updateServiceStatusDetail(state, vRes, hRes, errorMsg) {
+  const container = document.getElementById('svc-status-detail');
+  if (!container) return;
+  if (!state) { container.hidden = true; return; }
+  const cause = !vRes || !vRes.engineOk
+    ? (vRes && vRes.error ? vRes.error : 'Module Chorus::Engine inaccessible')
+    : !hRes || !hRes.ok
+      ? 'ECA Server injoignable (port 7777)'
+      : errorMsg || 'Erreur réseau';
+  const action = !vRes || !vRes.engineOk
+    ? 'Vérifier l\'installation Perl : <code>perl -MChorus::Engine -e1</code>'
+    : 'Vérifier que le conteneur <code>eca-server</code> est démarré';
+  container.hidden = false;
+  container.innerHTML = `
+    <div class="svc-section-title" style="color:var(--warn,#FF9F0A);margin-bottom:6px">⚠ Diagnostic</div>
+    <div class="svc-status-row">
+      <div class="service-cause">${escapeHtml(cause)}</div>
+      <div class="service-action">${action}
+        <button class="btn btn-ghost btn-sm" style="margin-top:6px;display:block"
+                onclick="reloadEcaServerFromServices()">⟳ Redémarrer ECA Server</button>
+      </div>
+    </div>`;
 }
 
 let _activeTerminalsCache = [];
