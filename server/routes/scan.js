@@ -18,7 +18,9 @@ const fs      = require('fs');
 const path    = require('path');
 const os      = require('os');
 const multer  = require('multer');
-const { Router } = require('express');
+const { execSync } = require('child_process');
+const express = require('express');
+const { Router } = express;
 const chorus  = require('../../chorus');
 
 // Multer pour l'upload brut dans corpus/sources/
@@ -422,7 +424,34 @@ router.get('/sandboxes/:sbId/corpus/sources', (req, res) => {
     const order = { integrated: 0, converted: 1, raw: 2 };
     sources.sort((a, b) => order[a.status] - order[b.status] || (b.addedAt || '').localeCompare(a.addedAt || ''));
 
-    res.json({ ok: true, sources });
+    // Flags supplémentaires (WEB-008 Phase 1 + 2)
+    const wipPresent = fs.existsSync(path.join(sbPath, '.chorus-wip.md'));
+
+    // KB amorcée : au moins un .org dans agent/chorus/
+    let kbModeled = false;
+    const agentChorusDir = path.join(sbPath, 'agent', 'chorus');
+    if (fs.existsSync(agentChorusDir)) {
+      kbModeled = fs.readdirSync(agentChorusDir).some(f => f.endsWith('.org'));
+    }
+
+    // Branches corpus-add/* actives (Phase 2 — rollback/merge)
+    let corpusAddBranches = [];
+    try {
+      const branchOut = execSync('git branch --list "corpus-add/*"', { cwd: sbPath, encoding: 'utf8' });
+      corpusAddBranches = branchOut.split('\n')
+        .map(l => l.replace(/^\*?\s+/, '').trim())
+        .filter(Boolean)
+        .map(branch => {
+          // Extraire NNN et slug depuis le nom de branche "corpus-add/NNN-slug"
+          const m = branch.match(/^corpus-add\/(\d+)-(.+)$/);
+          return m ? { branch, nnn: m[1], slug: m[2] } : { branch, nnn: null, slug: null };
+        });
+    } catch {}
+
+    // Rapport d'impact existant ? (produit par chorus-corpus-add --dry-run)
+    const hasImpactReport = fs.existsSync(path.join(sbPath, 'corpus-add-report.md'));
+
+    res.json({ ok: true, sources, wipPresent, kbModeled, corpusAddBranches, hasImpactReport });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
@@ -460,10 +489,189 @@ router.post('/sandboxes/:sbId/corpus/sources', corpusUpload.array('files', 20), 
       const dest = path.join(sourcesDir, safeName);
       fs.copyFileSync(file.path, dest);
       try { fs.unlinkSync(file.path); } catch {}
-      saved.push({ filename: safeName, size: file.size, path: `corpus/sources/${safeName}` });
+      const ext = path.extname(safeName).toUpperCase().slice(1) || 'FILE';
+      saved.push({ filename: safeName, size: file.size, path: `corpus/sources/${safeName}`, ext });
+    }
+
+    // Écrire une entrée dans CORPUS-LOG.md (WEB-008 Phase 1)
+    const logPath = path.join(sbPath, 'corpus', 'CORPUS-LOG.md');
+    const today = new Date().toISOString().slice(0, 10);
+    if (!fs.existsSync(logPath)) {
+      fs.mkdirSync(path.join(sbPath, 'corpus'), { recursive: true });
+      fs.writeFileSync(logPath,
+        `# Corpus log — ${sbId}\n\n` +
+        `| Date | Slug | Type | Mode |\n` +
+        `|------|------|------|------|\n`
+      );
+    }
+    for (const f of saved) {
+      const slugLine = path.basename(f.filename, path.extname(f.filename))
+        .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      fs.appendFileSync(logPath,
+        `| ${today} | ${slugLine} | ${f.ext} | dépôt brut (conversion différée) |\n`
+      );
     }
 
     res.json({ ok: true, files: saved });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ── POST /sandboxes/:sbId/corpus/passthrough ──────────────────────────────
+//
+// Copie un fichier .md/.txt depuis corpus/sources/ vers corpus/NNN-<slug>.md.
+// (passthrough : fichiers déjà en Markdown, pas de conversion ECA nécessaire)
+// Returns : { ok, mdFile } ou { ok: false, error }
+router.post('/sandboxes/:sbId/corpus/passthrough', express.json(), (req, res) => {
+  try {
+    const { sbId } = req.params;
+    const { filename } = req.body || {};
+    if (!filename) return res.status(400).json({ ok: false, error: 'Paramètre filename manquant.' });
+
+    let sbPath;
+    try { sbPath = path.join(chorus.SANDBOXES_DIR(), sbId); }
+    catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+
+    const srcPath    = path.join(sbPath, 'corpus', 'sources', filename);
+    const corpusDir  = path.join(sbPath, 'corpus');
+    if (!fs.existsSync(srcPath))
+      return res.status(404).json({ ok: false, error: `Fichier introuvable : corpus/sources/${filename}` });
+
+    // Déterminer NNN suivant
+    let maxNnn = 0;
+    if (fs.existsSync(corpusDir)) {
+      for (const f of fs.readdirSync(corpusDir)) {
+        const m = f.match(/^(\d+)-/);
+        if (m) maxNnn = Math.max(maxNnn, parseInt(m[1], 10));
+      }
+    }
+    const nnn   = String(maxNnn + 1).padStart(3, '0');
+    const ext   = path.extname(filename);
+    const base  = path.basename(filename, ext);
+    const slug  = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const mdFile = `${nnn}-${slug}.md`;
+    const dest   = path.join(corpusDir, mdFile);
+
+    fs.mkdirSync(corpusDir, { recursive: true });
+    fs.copyFileSync(srcPath, dest);
+
+    // CORPUS-LOG.md
+    const logPath = path.join(corpusDir, 'CORPUS-LOG.md');
+    const today   = new Date().toISOString().slice(0, 10);
+    if (!fs.existsSync(logPath)) {
+      fs.writeFileSync(logPath,
+        `# Corpus log — ${sbId}\n\n| Date | Slug | Type | Mode |\n|------|------|------|------|\n`);
+    }
+    fs.appendFileSync(logPath, `| ${today} | ${slug} | MD | passthrough (copie directe) |\n`);
+
+    res.json({ ok: true, mdFile });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ── GET /sandboxes/:sbId/corpus/impact-report ─────────────────────────────
+//
+// Lit le fichier corpus-add-report.md produit par chorus-corpus-add --dry-run.
+// Returns : { ok, content: string } ou { ok: false, error }
+router.get('/sandboxes/:sbId/corpus/impact-report', (req, res) => {
+  try {
+    const { sbId } = req.params;
+    let sbPath;
+    try { sbPath = path.join(chorus.SANDBOXES_DIR(), sbId); }
+    catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+
+    const reportPath = path.join(sbPath, 'corpus-add-report.md');
+    if (!fs.existsSync(reportPath))
+      return res.json({ ok: false, error: 'corpus-add-report.md introuvable — lancez --dry-run d\'abord.' });
+
+    const content = fs.readFileSync(reportPath, 'utf8');
+    res.json({ ok: true, content });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ── GET /sandboxes/:sbId/corpus/branches ──────────────────────────────────
+//
+// Liste les branches corpus-add/* actives dans le sandbox git.
+// Returns : { ok, branches: [{ branch, nnn, slug }] }
+router.get('/sandboxes/:sbId/corpus/branches', (req, res) => {
+  try {
+    const { sbId } = req.params;
+    let sbPath;
+    try { sbPath = path.join(chorus.SANDBOXES_DIR(), sbId); }
+    catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+
+    if (!fs.existsSync(sbPath))
+      return res.status(404).json({ ok: false, error: `Sandbox introuvable : ${sbId}` });
+
+    let branches = [];
+    try {
+      const out = execSync('git branch --list "corpus-add/*"', { cwd: sbPath, encoding: 'utf8' });
+      branches = out.split('\n')
+        .map(l => l.replace(/^\*?\s+/, '').trim())
+        .filter(Boolean)
+        .map(branch => {
+          const m = branch.match(/^corpus-add\/(\d+)-(.+)$/);
+          return m ? { branch, nnn: m[1], slug: m[2] } : { branch, nnn: null, slug: null };
+        });
+    } catch {}
+
+    res.json({ ok: true, branches });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ── POST /sandboxes/:sbId/corpus/merge/:nnn ───────────────────────────────
+//
+// Merge la branche corpus-add/<NNN>-<slug> dans la branche courante (--no-ff).
+// Returns : { ok, message }
+router.post('/sandboxes/:sbId/corpus/merge/:nnn', (req, res) => {
+  try {
+    const { sbId, nnn } = req.params;
+    let sbPath;
+    try { sbPath = path.join(chorus.SANDBOXES_DIR(), sbId); }
+    catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+
+    if (!fs.existsSync(sbPath))
+      return res.status(404).json({ ok: false, error: `Sandbox introuvable : ${sbId}` });
+
+    // Trouver la branche corpus-add/<NNN>-*
+    let targetBranch;
+    try {
+      const out = execSync(`git branch --list "corpus-add/${nnn}-*"`, { cwd: sbPath, encoding: 'utf8' });
+      targetBranch = out.split('\n').map(l => l.replace(/^\*?\s+/, '').trim()).filter(Boolean)[0];
+    } catch (e) {
+      return res.status(400).json({ ok: false, error: `Branche corpus-add/${nnn}-* introuvable` });
+    }
+
+    if (!targetBranch)
+      return res.status(400).json({ ok: false, error: `Aucune branche corpus-add/${nnn}-* trouvée` });
+
+    // Vérifier qu'on n'est pas déjà sur la branche à merger
+    const currentBranch = execSync('git rev-parse --abbrev-ref HEAD', { cwd: sbPath, encoding: 'utf8' }).trim();
+    if (currentBranch === targetBranch)
+      return res.status(400).json({ ok: false, error: 'Déjà sur la branche cible — impossible de self-merger.' });
+
+    execSync(
+      `git merge --no-ff "${targetBranch}" -m "corpus-add: integrate ${targetBranch} [WEB-008]"`,
+      { cwd: sbPath, encoding: 'utf8' }
+    );
+
+    // Mettre à jour CORPUS-LOG.md avec statut intégré
+    const logPath = path.join(sbPath, 'corpus', 'CORPUS-LOG.md');
+    if (fs.existsSync(logPath)) {
+      const today = new Date().toISOString().slice(0, 10);
+      const slugFromBranch = targetBranch.replace(/^corpus-add\/\d+-/, '');
+      fs.appendFileSync(logPath,
+        `| ${today} | ${slugFromBranch} | — | intégré via chorus-corpus-add (WEB-008 merge) |\n`
+      );
+    }
+
+    res.json({ ok: true, message: `Branche ${targetBranch} mergée avec succès.` });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

@@ -966,6 +966,7 @@ function renderProjectPage(proj, entLabel) {
 let _pvThesaurusCache = {}; // "sbId/entity/projId" → { matched, hasFilter }
 let _pendingThesaurusRestart  = null; // WEB-025d: { ctx, remaining } → auto-restart
 let _pendingThesaurusComplete = null; // WEB-025d: { ctx } → lance le re-import après done
+let _pendingCorpusAddDone     = null; // WEB-008: callback exécuté après terminal done (dry-run / intégration)
 let _thesaurusVerifyCtx       = null; // WEB-025d: vérification post-import { sbId, entityId, confirmedTerms }
 
 function _basenameNoExt(p) {
@@ -7045,6 +7046,12 @@ async function levelTerminalExec(cmd) {
             if (ctx.level === 'sandbox' || ctx.level === 'project' || ctx.level === 'report') {
               refreshSandboxReports(ctx.sbId);
             }
+            // WEB-008 — corpus-add dry-run / intégration : callback post-done
+            if (_pendingCorpusAddDone) {
+              const _cad = _pendingCorpusAddDone;
+              _pendingCorpusAddDone = null;
+              setTimeout(() => _cad(), 600);
+            }
             // WEB-025d — Thésaurus multi-termes : auto-restart pour les termes restants.
             if (_pendingThesaurusRestart) {
               _pendingThesaurusRestart = null;
@@ -8573,9 +8580,23 @@ async function renderSbcSources(sbId) {
 
   listEl.innerHTML = '<span style="color:var(--text-muted);font-size:12px">Chargement…</span>';
 
-  // Détecter si KB amorcée (agent/chorus/*.org présents)
-  const sb = SANDBOXES.find(s => s.id === sbId);
-  const kbModeled = sb?.kbModeled || false;
+  // WEB-008: lire les flags directement depuis l'API REST (source de vérité fraîche)
+  let sources = [], wipPresent = false, kbModeled = false;
+  let corpusAddBranches = [], hasImpactReport = false;
+  try {
+    const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/sources`);
+    if (r.ok) {
+      const d = await r.json();
+      sources          = d.sources          || [];
+      wipPresent       = d.wipPresent        || false;
+      kbModeled        = d.kbModeled         || false;
+      corpusAddBranches= d.corpusAddBranches || [];
+      hasImpactReport  = d.hasImpactReport   || false;
+    }
+  } catch {}
+
+  // Effacer le "Chargement…"
+  listEl.innerHTML = '';
 
   // Bandeau d'état KB
   if (bannerEl) {
@@ -8592,35 +8613,58 @@ async function renderSbcSources(sbId) {
     }
   }
 
-  // WEB-043 : chorus_corpus_sources MCP avec fallback /api/sandboxes/:id/corpus/sources
-  let sources = [];
-  try {
-    const d = await mcpFetch('chorus_corpus_sources', { sandbox: sbId });
-    if (d.ok && d.sources) sources = d.sources;
-  } catch (mcpErr) {
-    if (mcpErr.isMcpDown) {
-      try {
-        const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/sources`);
-        if (r.ok) ({ sources } = await r.json());
-      } catch {}
-    }
+  // WIP guard
+  if (wipPresent) {
+    listEl.insertAdjacentHTML('afterbegin', `
+      <div style="padding:10px 12px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);
+        border-radius:6px;font-size:12px;color:var(--red,#ef4444);margin-bottom:8px">
+        ⚠️ <strong>.chorus-wip.md présent</strong> — une opération est en cours sur ce sandbox.
+        Les boutons "Analyser l'impact" et "Confirmer et intégrer" sont bloqués jusqu'à sa résolution.
+      </div>`);
+  }
+
+  // Rapport d'impact disponible
+  if (hasImpactReport) {
+    listEl.insertAdjacentHTML('afterbegin', `
+      <div style="padding:9px 12px;background:rgba(56,189,248,.06);border:1px solid rgba(56,189,248,.25);
+        border-radius:6px;font-size:12px;display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <span>📋 Un rapport d'impact est disponible.</span>
+        <button class="btn btn-ghost btn-sm" style="font-size:11px;color:var(--accent)"
+          onclick="sbcOpenImpactPanel('${sbId}', '')">Voir le rapport</button>
+      </div>`);
+  }
+
+  // Branches corpus-add/* actives — rollback / merge
+  if (corpusAddBranches.length) {
+    const branchHtml = corpusAddBranches.map(b => `
+      <div style="display:flex;align-items:center;gap:8px;padding:8px 10px;
+        background:rgba(16,185,129,.06);border:1px solid rgba(16,185,129,.2);border-radius:6px;font-size:12px">
+        <span style="color:var(--green,#10b981);flex:1">🌿 Branche active : <code>${b.branch}</code></span>
+        <button class="btn btn-ghost btn-sm" style="font-size:11px"
+          onclick="sbcRollback('${sbId}','${b.nnn}','${b.slug}')">↩ Annuler</button>
+        <button class="btn btn-primary btn-sm" style="font-size:11px"
+          onclick="sbcMerge('${sbId}','${b.nnn}')">✅ Merger</button>
+      </div>`).join('');
+    listEl.insertAdjacentHTML('beforeend', `<div style="margin-top:8px">${branchHtml}</div>`);
   }
 
   if (countEl) countEl.textContent = sources.length ? `(${sources.length})` : '';
 
   if (!sources.length) {
-    listEl.innerHTML = '<span style="color:var(--text-muted);font-size:12px">Aucun fichier source déposé.</span>';
+    if (!wipPresent && !hasImpactReport && !corpusAddBranches.length) {
+      listEl.innerHTML = '<span style="color:var(--text-muted);font-size:12px">Aucun fichier source déposé.</span>';
+    }
     return;
   }
 
   const statusLabel = { integrated: '✅ intégré', converted: '✅ converti', raw: '⏳ brut' };
   const statusColor = { integrated: 'var(--green,#10b981)', converted: 'var(--accent,#38bdf8)', raw: 'var(--text-muted)' };
 
-  listEl.innerHTML = sources.map(src => {
+  const sourcesHtml = sources.map(src => {
     const tool = CORPUS_TOOLS[src.ext] ?? null;
     const isPassthrough = src.ext === '.md' || src.ext === '.txt';
     const canConvert = src.status === 'raw' && (tool || isPassthrough);
-    const canAnalyze = src.status === 'converted' && kbModeled;
+    const canAnalyze = src.status === 'converted' && kbModeled && !wipPresent;
 
     let actions = '';
     if (canConvert && !isPassthrough && tool) {
@@ -8646,6 +8690,8 @@ async function renderSbcSources(sbId) {
       <div style="display:flex;gap:4px;flex-shrink:0">${actions}</div>
     </div>`;
   }).join('');
+
+  listEl.insertAdjacentHTML('beforeend', sourcesHtml);
 
   // Bouton global "Initialiser la KB" si KB vierge et au moins 1 fichier converti
   if (!kbModeled && sources.some(s => s.status === 'converted')) {
@@ -8679,14 +8725,34 @@ function sbcSourceConvert(sbId, filename, tool) {
   openLevelTerminal('sandbox', { sbId }, cmd);
 }
 
-function sbcSourcePassthrough(sbId, filename) {
-  // Pour les .md/.txt : simple copie côté serveur — TODO endpoint dédié
-  showNotification({ type: 'info', message: `Passthrough non encore implémenté pour ${filename}.`, detail: 'Copiez manuellement le fichier dans corpus/.' });
+async function sbcSourcePassthrough(sbId, filename) {
+  // WEB-008: copie .md/.txt depuis corpus/sources/ vers corpus/NNN-<slug>.md via backend
+  try {
+    const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/passthrough`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename }),
+    });
+    const d = await r.json();
+    if (!d.ok) {
+      showNotification({ type: 'error', message: 'Passthrough échoué', detail: d.error || '' });
+      return;
+    }
+    showNotification({ type: 'success', message: `✅ ${filename} → corpus/${d.mdFile}` });
+    renderSbcSources(sbId);
+  } catch (e) {
+    showNotification({ type: 'error', message: 'Erreur réseau passthrough', detail: e.message });
+  }
 }
 
 function sbcSourceAnalyze(sbId, filename) {
-  // WEB-038 fix: same fix as sbcSourceConvert
-  const cmd = `chorus-corpus-scoping ${sbId} --corpus ${filename}`;
+  // WEB-008 Phase 2: chorus-corpus-add --dry-run ; affiche rapport d'impact après DONE
+  // Guard WIP
+  _pendingCorpusAddDone = async () => {
+    await renderSbcSources(sbId);
+    sbcOpenImpactPanel(sbId, filename);
+  };
+  const cmd = `chorus-corpus-add ${sbId} corpus/sources/${filename} --dry-run`;
   openLevelTerminal('sandbox', { sbId }, cmd);
 }
 
@@ -8694,6 +8760,182 @@ function sbcLaunchFeedInit(sbId) {
   // WEB-038 fix: same fix
   const cmd = `chorus-feed ${sbId} corpus/`;
   openLevelTerminal('sandbox', { sbId }, cmd);
+}
+
+// ── Panneau d'impact corpus-corpus-add — WEB-008 Phase 2 ─────────────────
+
+// État partagé panneau/confirmation
+let _sbcCurrentSbId   = null;
+let _sbcCurrentFile   = null;
+let _sbcStructChange  = false;
+
+async function sbcOpenImpactPanel(sbId, filename) {
+  _sbcCurrentSbId  = sbId;
+  _sbcCurrentFile  = filename;
+  _sbcStructChange = false;
+
+  const overlay  = document.getElementById('corpus-impact-panel-overlay');
+  const titleEl  = document.getElementById('corpus-impact-title');
+  const contentEl= document.getElementById('corpus-impact-content');
+  const flagsEl  = document.getElementById('corpus-impact-flags');
+  const scEl     = document.getElementById('corpus-impact-structure-change');
+  const confirmBtn = document.getElementById('corpus-impact-confirm-btn');
+  if (!overlay || !contentEl) return;
+
+  titleEl.textContent = filename ? `Analyse d'impact — ${filename}` : 'Rapport d\'impact';
+  contentEl.innerHTML = '<span style="color:var(--text-muted);font-size:12px">Chargement du rapport…</span>';
+  flagsEl.style.display = 'none';
+  scEl.style.display = 'none';
+  confirmBtn.disabled = false;
+  overlay.hidden = false;
+
+  try {
+    const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/impact-report`);
+    const d = await r.json();
+    if (!d.ok) {
+      contentEl.innerHTML = `<span style="color:var(--red,#ef4444)">${d.error}</span>`;
+      return;
+    }
+    // Rendre le markdown via renderMarkdownInline sur un conteneur
+    const div = document.createElement('div');
+    div.dataset.rawText = d.content;
+    renderMarkdownInline(div);
+    contentEl.innerHTML = '';
+    contentEl.appendChild(div);
+
+    // Détecter STRUCTURE-CHANGE dans le contenu
+    _sbcStructChange = /STRUCTURE.CHANGE.*oui|STRUCTURE.CHANGE.*yes/i.test(d.content);
+    if (_sbcStructChange) {
+      scEl.style.display = 'block';
+      confirmBtn.disabled = true;
+      confirmBtn.title = 'STRUCTURE-CHANGE — un re-scoping est requis avant l\'intégration.';
+    }
+
+    // Extraire flags présents
+    const flags = [];
+    if (/STRUCTURE.CHANGE.*oui|STRUCTURE.CHANGE.*yes/i.test(d.content)) flags.push({ label: '🚩 STRUCTURE-CHANGE', color: 'var(--red,#ef4444)' });
+    if (/UNKNOWN.VERSION.*oui|UNKNOWN.VERSION.*yes/i.test(d.content))    flags.push({ label: '⚠️ UNKNOWN-VERSION', color: 'var(--orange,#f59e0b)' });
+    if (/UNKNOWN.DATE.*oui|UNKNOWN.DATE.*yes/i.test(d.content))          flags.push({ label: '⚠️ UNKNOWN-DATE', color: 'var(--orange,#f59e0b)' });
+    if (/XREF.MISSING.*oui|XREF.MISSING.*yes/i.test(d.content))          flags.push({ label: 'ℹ️ XREF-MISSING', color: 'var(--text-secondary)' });
+    if (flags.length) {
+      flagsEl.style.display = 'flex';
+      flagsEl.innerHTML = 'Drapeaux : ' + flags.map(f =>
+        `<span style="color:${f.color};font-weight:600;margin-right:8px">${f.label}</span>`).join('');
+    }
+
+    // Extraire la classification proposée (pour pré-remplir la confirmation)
+    const classMatch = d.content.match(/Classification\s*:\s*(amendment|new-source|context)/i);
+    if (classMatch) {
+      const sel = document.getElementById('corpus-confirm-kind');
+      if (sel) sel.value = classMatch[1].toLowerCase();
+      sbcConfirmKindChanged();
+    }
+  } catch (e) {
+    contentEl.innerHTML = `<span style="color:var(--red,#ef4444)">Erreur : ${e.message}</span>`;
+  }
+}
+
+function sbcCloseImpactPanel() {
+  const overlay = document.getElementById('corpus-impact-panel-overlay');
+  if (overlay) overlay.hidden = true;
+}
+
+function sbcOpenConfirmAdd() {
+  if (_sbcStructChange) return;
+  const overlay = document.getElementById('corpus-confirm-add-overlay');
+  const fileEl  = document.getElementById('corpus-confirm-file');
+  const errEl   = document.getElementById('corpus-confirm-error');
+  const wipWarn = document.getElementById('corpus-confirm-wip-warn');
+  if (!overlay) return;
+  if (fileEl) fileEl.textContent = `Fichier : ${_sbcCurrentFile || '(rapport existant)'}`;
+  if (errEl)  errEl.textContent = '';
+  if (wipWarn) wipWarn.style.display = 'none';
+  sbcConfirmKindChanged();
+  sbcCloseImpactPanel();
+  overlay.hidden = false;
+}
+
+function sbcCloseConfirmAdd() {
+  const overlay = document.getElementById('corpus-confirm-add-overlay');
+  if (overlay) overlay.hidden = true;
+}
+
+function sbcConfirmKindChanged() {
+  const sel         = document.getElementById('corpus-confirm-kind');
+  const srcRow      = document.getElementById('corpus-confirm-source-row');
+  const ctxNotice   = document.getElementById('corpus-confirm-context-notice');
+  if (!sel) return;
+  const val = sel.value;
+  if (srcRow)    srcRow.hidden    = (val !== 'amendment');
+  if (ctxNotice) ctxNotice.style.display = (val === 'context') ? 'block' : 'none';
+}
+
+async function sbcConfirmAdd(force = false) {
+  if (!_sbcCurrentSbId) return;
+  const sel     = document.getElementById('corpus-confirm-kind');
+  const srcId   = document.getElementById('corpus-confirm-source-id');
+  const errEl   = document.getElementById('corpus-confirm-error');
+  const btn     = document.getElementById('corpus-confirm-submit');
+  const wipWarn = document.getElementById('corpus-confirm-wip-warn');
+
+  const kind = sel?.value || 'context';
+  const sourceId = (kind === 'amendment' && srcId?.value.trim()) ? srcId.value.trim() : null;
+
+  if (errEl) errEl.textContent = '';
+
+  // Guard WIP
+  try {
+    const r = await fetch(`${API}/api/sandboxes/${_sbcCurrentSbId}/corpus/sources`);
+    if (r.ok) {
+      const d = await r.json();
+      if (d.wipPresent && !force) {
+        if (wipWarn) wipWarn.style.display = 'block';
+        return;
+      }
+    }
+  } catch {}
+
+  btn.disabled = true; btn.textContent = '⏳ Lancement…';
+  sbcCloseConfirmAdd();
+
+  // Lancer chorus-corpus-add
+  _pendingCorpusAddDone = async () => {
+    if (_sbcCurrentSbId) renderSbcSources(_sbcCurrentSbId);
+  };
+  let cmd = `chorus-corpus-add ${_sbcCurrentSbId}`;
+  if (_sbcCurrentFile) cmd += ` corpus/sources/${_sbcCurrentFile}`;
+  cmd += ` --kind ${kind}`;
+  if (sourceId) cmd += ` --source ${sourceId}`;
+
+  openLevelTerminal('sandbox', { sbId: _sbcCurrentSbId }, cmd);
+  btn.disabled = false; btn.textContent = '🚀 Lancer chorus-corpus-add';
+}
+
+function sbcConfirmAddForce() {
+  sbcConfirmAdd(true);
+}
+
+function sbcRollback(sbId, nnn, slug) {
+  if (!confirm(`Annuler l'ajout NNN=${nnn} (branche corpus-add/${nnn}-${slug}) ?\nCette action est irréversible pour la branche.`)) return;
+  const cmd = `chorus-corpus-add ${sbId} --rollback ${nnn}`;
+  _pendingCorpusAddDone = () => renderSbcSources(sbId);
+  openLevelTerminal('sandbox', { sbId }, cmd);
+}
+
+async function sbcMerge(sbId, nnn) {
+  if (!confirm(`Merger la branche corpus-add/${nnn}-* dans la branche courante ?`)) return;
+  try {
+    const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/merge/${nnn}`, { method: 'POST' });
+    const d = await r.json();
+    if (d.ok) {
+      showNotification({ type: 'success', message: `✅ ${d.message}` });
+    } else {
+      showNotification({ type: 'error', message: 'Merge échoué', detail: d.error || '' });
+    }
+  } catch (e) {
+    showNotification({ type: 'error', message: 'Erreur réseau merge', detail: e.message });
+  }
+  renderSbcSources(sbId);
 }
 
 // ── Modal "Ajouter une source corpus" — WEB-008 ───────────────────────────
@@ -8744,8 +8986,23 @@ async function addSourceSubmit() {
 
   if (!file) { errEl.textContent = 'Veuillez sélectionner un fichier.'; return; }
 
+  // T03 — Détection de doublons (comparaison sur nom de base)
+  const ext   = file.name.match(/\.[^.]+$/) ? file.name.match(/\.[^.]+$/)[0].toLowerCase() : '';
+  const base  = file.name.slice(0, file.name.length - ext.length);
+  const slug  = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  try {
+    const srcResp = await fetch(`${API}/api/sandboxes/${currentSandbox.id}/corpus/sources`);
+    if (srcResp.ok) {
+      const srcData = await srcResp.json();
+      const dup = (srcData.sources || []).find(s => s.slug === slug || s.filename === file.name);
+      if (dup) {
+        errEl.textContent = `⚠️ Doublon détecté : "${dup.filename}" (slug "${slug}") est déjà dans corpus/sources/. Veuillez utiliser un nom différent ou supprimer l'existant.`;
+        return;
+      }
+    }
+  } catch {}
+
   const convertYes = document.getElementById('add-source-conv-yes').checked;
-  const ext  = file.name.match(/\.[^.]+$/) ? file.name.match(/\.[^.]+$/)[0].toLowerCase() : '';
   const tool = CORPUS_TOOLS[ext] ?? null;
 
   const btn = document.getElementById('add-source-submit');

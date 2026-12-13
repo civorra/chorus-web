@@ -396,6 +396,86 @@
   </div>
 </div>
 
+<!-- Panneau impact corpus-corpus-add — WEB-008 Phase 2 -->
+<div id="corpus-impact-panel-overlay" hidden
+  onclick="if(event.target===this)sbcCloseImpactPanel()"
+  style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:1300;display:flex;align-items:center;justify-content:center">
+  <div style="background:var(--bg-surface);border:1px solid var(--border);border-radius:12px;
+    width:min(780px,96vw);max-height:88vh;display:flex;flex-direction:column;overflow:hidden">
+    <!-- Header -->
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 18px;
+      border-bottom:1px solid var(--border);flex-shrink:0">
+      <span style="font-size:16px">🔬</span>
+      <h3 style="margin:0;font-size:15px;flex:1" id="corpus-impact-title">Analyse d'impact</h3>
+      <button onclick="sbcCloseImpactPanel()"
+        style="background:none;border:none;color:var(--text-secondary);cursor:pointer;font-size:18px">✕</button>
+    </div>
+    <!-- Flags bar -->
+    <div id="corpus-impact-flags" style="padding:10px 18px;border-bottom:1px solid var(--border);
+      display:none;flex-shrink:0;font-size:13px;gap:8px;flex-wrap:wrap"></div>
+    <!-- Report content -->
+    <div id="corpus-impact-content"
+      style="flex:1;overflow-y:auto;padding:16px 20px;font-size:13px;line-height:1.6"></div>
+    <!-- Footer -->
+    <div style="padding:12px 18px;border-top:1px solid var(--border);display:flex;
+      justify-content:space-between;align-items:center;flex-shrink:0;gap:8px">
+      <div id="corpus-impact-structure-change" style="display:none;color:var(--red,#ef4444);
+        font-size:13px;font-weight:600">
+        🚩 STRUCTURE-CHANGE — un re-scoping est nécessaire avant l'enrichissement.
+      </div>
+      <div style="flex:1"></div>
+      <button class="btn btn-ghost btn-sm" onclick="sbcCloseImpactPanel()">Fermer</button>
+      <button class="btn btn-primary btn-sm" id="corpus-impact-confirm-btn"
+        onclick="sbcOpenConfirmAdd()">Confirmer et intégrer…</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal confirmation chorus-corpus-add — WEB-008 Phase 2 -->
+<div id="corpus-confirm-add-overlay" hidden
+  onclick="if(event.target===this)sbcCloseConfirmAdd()"
+  style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:1400;display:flex;align-items:center;justify-content:center">
+  <div style="background:var(--bg-surface);border:1px solid var(--border);border-radius:12px;
+    width:min(500px,96vw);padding:20px 24px;display:flex;flex-direction:column;gap:14px">
+    <h3 style="margin:0;font-size:16px">✅ Confirmer l'intégration</h3>
+    <p style="margin:0;font-size:13px;color:var(--text-secondary)" id="corpus-confirm-file"></p>
+    <!-- Classification -->
+    <div class="form-group" style="margin:0">
+      <label class="form-label">Classification</label>
+      <select class="form-input" id="corpus-confirm-kind" onchange="sbcConfirmKindChanged()">
+        <option value="amendment">amendment — révision d'une source existante</option>
+        <option value="new-source">new-source — source indépendante versionnée</option>
+        <option value="context">context — informatif / non normatif (no_auto_rules)</option>
+      </select>
+    </div>
+    <!-- Source ID (amendment only) -->
+    <div class="form-group" style="margin:0" id="corpus-confirm-source-row" hidden>
+      <label class="form-label">Source existante <span style="font-weight:400;color:var(--text-muted)">(--source)</span></label>
+      <input class="form-input" id="corpus-confirm-source-id" type="text"
+        placeholder="ex. CIR-1.0 (ID dans CORPUS-DIRECTIVES.md)">
+    </div>
+    <!-- Context notice -->
+    <div id="corpus-confirm-context-notice" style="display:none;padding:10px 12px;
+      background:rgba(100,116,139,.1);border-radius:6px;font-size:12px;color:var(--text-secondary)">
+      ℹ️ Aucune règle YAML ne sera générée depuis ce fichier (no_auto_rules: true). Seuls le thésaurus et le contexte seront enrichis.
+    </div>
+    <!-- WIP guard -->
+    <div id="corpus-confirm-wip-warn" style="display:none;padding:10px 12px;
+      background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);border-radius:6px;
+      font-size:12px;color:var(--red,#ef4444)">
+      ⚠️ .chorus-wip.md présent — une opération est en cours sur ce sandbox.
+      <button class="btn btn-ghost btn-sm" style="font-size:11px;margin-left:8px"
+        onclick="sbcConfirmAddForce()">Forcer quand même</button>
+    </div>
+    <div id="corpus-confirm-error" style="color:var(--red,#ef4444);font-size:13px;min-height:16px"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn btn-ghost btn-sm" onclick="sbcCloseConfirmAdd()">Annuler</button>
+      <button class="btn btn-primary btn-sm" id="corpus-confirm-submit"
+        onclick="sbcConfirmAdd()">🚀 Lancer chorus-corpus-add</button>
+    </div>
+  </div>
+</div>
+
 <!-- Import Session overlay -->
 <!-- Pipeline modal -->
 <div id="pipeline-modal-overlay" hidden onclick="if(event.target===this)closePipelineModal()" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:900;display:flex;align-items:center;justify-content:center">
