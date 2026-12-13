@@ -110,6 +110,12 @@ app.get('/ui/notifications.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'ui', 'notifications.js'));
 });
 
+// WEB-044 — vendor static assets (marked, highlight.js, fonts) — 7 jours de cache
+app.use('/vendor', require('express').static(path.join(__dirname, 'vendor'), {
+  maxAge: '7d',
+  immutable: true,
+}));
+
 // ── Frontend ──────────────────────────────────────────────────
 const HTML_FILE = path.join(__dirname, 'chorus-web.html');
 
