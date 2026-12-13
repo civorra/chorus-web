@@ -1412,7 +1412,7 @@ function pvThesUpdateValDl(i, slotName) {
 async function pvThesReject(i) {
   const p = _pvPendingRows[i];
   if (!p || !currentSandbox) return;
-  if (!confirm(`Classer "${p.term}" en hors-périmètre (Out-of-scope) ?`)) return;
+  if (!await confirmDialog({ title: `Classer "${p.term}" en hors-périmètre (Out-of-scope) ?` })) return;
   await _pvThesSubmitResolve({
     shard: p.shard, term: p.term, sourceImport: p.sourceImport, action: 'reject',
     scope:       p.scope || undefined,   // colonne 4 de * Pending (null → 'global' côté serveur)
@@ -1426,7 +1426,7 @@ async function pvThesConfirm(i) {
   const p = _pvPendingRows[i];
   if (!p || !currentSandbox) return;
   const typeElement = document.getElementById(`pv-thes-te-${i}`)?.value.trim();
-  if (!typeElement) { alert('type_element requis pour confirmer.'); return; }
+  if (!typeElement) { showNotification({ type: 'warning', message: 'type_element requis pour confirmer.' }); return; }
   const slot  = document.getElementById(`pv-thes-slot-${i}`)?.value.trim();
   const value = document.getElementById(`pv-thes-val-${i}`)?.value.trim();
   await _pvThesSubmitResolve({
@@ -1447,11 +1447,15 @@ async function pvThesPromote(i) {
   const p = _pvPendingRows[i];
   if (!p || !currentSandbox) return;
   const typeElement = document.getElementById(`pv-thes-te-${i}`)?.value.trim();
-  if (!typeElement) { alert('type_element requis pour promouvoir à l\'entity.'); return; }
+  if (!typeElement) { showNotification({ type: 'warning', message: "type_element requis pour promouvoir à l'entity." }); return; }
   const slot  = document.getElementById(`pv-thes-slot-${i}`)?.value.trim();
   const value = document.getElementById(`pv-thes-val-${i}`)?.value.trim();
   const entity = currentProject?.entity || '?';
-  if (!confirm(`Promouvoir "${p.term}" → ${typeElement} pour TOUTE l'entity "${entity}" ?\nCe mapping s'appliquera à tous les futurs imports sans restriction de projet.`)) return;
+  if (!await confirmDialog({
+    title: `Promouvoir "${p.term}" → ${typeElement} pour TOUTE l'entity "${entity}" ?`,
+    consequence: "Ce mapping s'appliquera à tous les futurs imports sans restriction de projet.",
+    destructive: true,
+  })) return;
   await _pvThesSubmitResolve({
     shard: p.shard, term: p.term, sourceImport: p.sourceImport, action: 'confirm',
     typeElement, slot: slot || undefined, value: value || undefined,
@@ -1497,7 +1501,7 @@ async function _pvThesSubmitResolve(body) {
 
     renderPvThesaurusTab();
   } catch (err) {
-    alert(`Erreur : ${err.message}`);
+    showNotification({ type: 'error', message: 'Échec de la résolution du terme.', detail: err.message });
   }
 }
 
@@ -1558,7 +1562,7 @@ async function pvThesOpenImportReport(sourceImport, shard, term) {
 async function pvThesUnconfirm(i) {
   const a = _pvResolvedRows[i];
   if (!a || !currentSandbox) return;
-  if (!confirm(`Annuler la confirmation manuelle de "${a.term}" et la remettre en attente ?`)) return;
+  if (!await confirmDialog({ title: `Annuler la confirmation manuelle de "${a.term}" ?`, consequence: 'Le terme sera remis en attente de confirmation.' })) return;
   try {
     const r = await fetch(`${API}/api/sandboxes/${currentSandbox.id}/thesaurus/unconfirm`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1580,17 +1584,16 @@ async function pvThesUnconfirm(i) {
     // tant qu'aucun re-import n'est relancé (verdict run.pl potentiellement
     // périmé vis-à-vis de la nouvelle décision thésaurus).
     if (Array.isArray(data.driftedElements) && data.driftedElements.length) {
-      alert(
-        `⚠️ Confirmation annulée, mais ${data.driftedElements.length} élément(s) du JSON projet ` +
-        `utilisent déjà l'ancienne résolution de "${a.term}" :\n` +
-        data.driftedElements.map(id => `  • ${id}`).join('\n') +
-        `\n\nCe JSON est maintenant potentiellement périmé vis-à-vis du thésaurus — ` +
-        `relancez un ré-import (--keep-patches) pour appliquer la nouvelle décision.`
-      );
+      showNotification({
+        type: 'warning',
+        message: `Confirmation annulée — ${data.driftedElements.length} élément(s) du projet utilisent encore l'ancienne résolution de "${a.term}".`,
+        detail: `Éléments concernés :\n${data.driftedElements.map(id => `  • ${id}`).join('\n')}\n\nRelancez un ré-import (--keep-patches) pour appliquer la nouvelle décision.`,
+        duration: 0,
+      });
     }
     renderPvThesaurusTab();
   } catch (err) {
-    alert(`Erreur : ${err.message}`);
+    showNotification({ type: 'error', message: "Échec de l'annulation de la confirmation.", detail: err.message });
   }
 }
 
@@ -3095,27 +3098,26 @@ function toggleFixHistoryPanel(header) {
 
 // ─── STRENGTHEN FULL-SUITE LAUNCHER ──────────────────────────────────────
 // Déclenché depuis l'indicateur de convergence (suite complète, pas un seul slug).
-function runStrengthenFull() {
+// WEB-045 : async pour await confirmDialog()
+  async function runStrengthenFull() {
   if (!currentSandbox) return;
   const sb = currentSandbox;
 
   const already = (_activeTerminalsCache || [])
     .find(t => t.sbId === sb.id && t.kind === 'strengthen');
   if (already) {
-    alert(
-      `Un chorus-strengthen est déjà en cours sur ce sandbox ` +
-      `(depuis ${Math.round((already.elapsedMs || 0) / 60000)} min).\n\n` +
-      `Attendez sa fin avant d'en relancer un.`
-    );
+    showNotification({
+      type: 'warning',
+      message: `chorus-strengthen déjà en cours sur ce sandbox (depuis ${Math.round((already.elapsedMs || 0) / 60000)} min).`,
+      detail: "Attendez sa fin avant d'en relancer un.",
+    });
     return;
   }
 
-  if (!confirm(
-    `Lancer chorus-strengthen sur la suite complète du sandbox « ${sb.id} » ?\n\n` +
-    `⚠️ Opération longue (plusieurs dizaines de minutes), très consommatrice de CPU.\n` +
-    `Un seul chorus-strengthen à la fois est autorisé par sandbox (timeout : 45 min).\n\n` +
-    `Continuer ?`
-  )) return;
+  if (!await confirmDialog({
+    title: `Lancer chorus-strengthen sur le sandbox « ${sb.id} » ?`,
+    consequence: '⚠️ Opération longue (dizaines de minutes), très consommatrice de CPU.\nUn seul chorus-strengthen à la fois est autorisé par sandbox (timeout : 45 min).',
+  })) return;
 
     openLevelTerminal('sandbox', { sbId: sb.id, kind: 'strengthen' },
       `chorus-strengthen ${sb.id}`);
@@ -3131,11 +3133,11 @@ function runStrengthenFull() {
     const already = (_activeTerminalsCache || [])
       .find(t => t.sbId === sb.id && t.kind === 'check-all');
     if (already) {
-      alert(
-        `Un chorus-check est déjà en cours sur « ${sb.id} » ` +
-        `(depuis ${Math.round((already.elapsedMs || 0) / 60000)} min).\n\n` +
-        `Attendez la fin avant de relancer.`
-      );
+      showNotification({
+        type: 'warning',
+        message: `chorus-check déjà en cours sur « ${sb.id} » (depuis ${Math.round((already.elapsedMs || 0) / 60000)} min).`,
+        detail: 'Attendez la fin avant de relancer.',
+      });
       return;
     }
     const existingSlugs = Object.keys(TESTING_META).filter(s => (sb.testing || {})[s]);
@@ -3147,7 +3149,7 @@ function runStrengthenFull() {
   }
 
 // ─── CHORUS-FIX LAUNCHER ──────────────────────────────────────────────────
-function confirmRunChorusFix(mode) {
+async function confirmRunChorusFix(mode) {
   if (!currentSandbox) return;
   const sb = currentSandbox;
   const report = sb.strengthenReport;
@@ -3156,20 +3158,23 @@ function confirmRunChorusFix(mode) {
   const alreadyFix = (_activeTerminalsCache || [])
     .find(t => t.sbId === sb.id && t.kind === 'fix');
   if (alreadyFix) {
-    alert(
-      `Un chorus-fix est déjà en cours sur « ${sb.id} » ` +
-      `(depuis ${Math.round((alreadyFix.elapsedMs || 0) / 60000)} min).\n\n` +
-      `Attendez la fin avant de relancer.`
-    );
+    showNotification({
+      type: 'warning',
+      message: `chorus-fix déjà en cours sur « ${sb.id} » (depuis ${Math.round((alreadyFix.elapsedMs || 0) / 60000)} min).`,
+      detail: 'Attendez la fin avant de relancer.',
+    });
     return;
   }
 
   if (!report || report.totalGaps === 0) {
-    alert('Aucun gap à corriger. Lancez chorus-strengthen d\'abord.');
+    showNotification({ type: 'info', message: 'Aucun gap à corriger. Lancez chorus-strengthen d\'abord.' });
     return;
   }
   if (report.stale) {
-    if (!confirm('⚠️ Le rapport de renforcement est périmé (KB modifiée depuis).\nLancez chorus-strengthen à nouveau pour un diagnostic à jour.\n\nContinuer quand même ?')) return;
+    if (!await confirmDialog({
+      title: '⚠️ Rapport de renforcement périmé (KB modifiée depuis)',
+      consequence: 'Lancez chorus-strengthen à nouveau pour un diagnostic à jour.\nContinuer quand même ?',
+    })) return;
   }
 
   const bB = report.summary?.bucket_b || 0;
@@ -3185,26 +3190,23 @@ function confirmRunChorusFix(mode) {
   }
 
   if (mode === 'bucket-b') {
-    if (bB === 0) { alert('Aucun gap Bucket B dans le rapport.'); return; }
-    if (!confirm(
-      `Appliquer ${bB} patch(es) YAML (Bucket B) sur le sandbox « ${sb.id} » ?\n\n` +
-      `⚡ Cette action modifie directement des fichiers YAML de règles.${blockedNote}\n\n` +
-      `Recommandé : effectuer un dry-run d'abord si ce n'est pas déjà fait.`
-    )) return;
+    if (bB === 0) { showNotification({ type: 'info', message: 'Aucun gap Bucket B dans le rapport.' }); return; }
+    if (!await confirmDialog({
+      title: `Appliquer ${bB} patch(es) YAML (Bucket B) sur le sandbox « ${sb.id} » ?`,
+      consequence: `⚡ Cette action modifie directement des fichiers YAML de règles.${blockedNote}\nRecommandé : effectuer un dry-run d'abord si ce n'est pas déjà fait.`,
+      destructive: true,
+    })) return;
     openLevelTerminal('sandbox', { sbId: sb.id, kind: 'fix' },
       `chorus-fix ${sb.id} --bucket-b`);
     return;
   }
 
   if (mode === 'bucket-c') {
-    if (bC === 0) { alert('Aucun gap Bucket C dans le rapport.'); return; }
-    if (!confirm(
-      `Générer corpus-correctif.txt et lancer chorus-feed --enrich ` +
-      `pour ${bC} gap(s) Bucket C sur le sandbox « ${sb.id} » ?\n\n` +
-      `📄 Un fichier corpus-correctif-NNN.txt sera créé dans le sandbox, ` +
-      `puis chorus-feed --enrich sera lancé automatiquement.\n\n` +
-      `Cette opération peut être longue (chorus-feed sur un grand corpus).`
-    )) return;
+    if (bC === 0) { showNotification({ type: 'info', message: 'Aucun gap Bucket C dans le rapport.' }); return; }
+    if (!await confirmDialog({
+      title: `Générer corpus-correctif et lancer chorus-feed --enrich pour ${bC} gap(s) Bucket C ?`,
+      consequence: `📄 Un fichier corpus-correctif-NNN.txt sera créé dans « ${sb.id} », puis chorus-feed --enrich sera lancé automatiquement.\nCette opération peut être longue.`,
+    })) return;
     openLevelTerminal('sandbox', { sbId: sb.id, kind: 'fix' },
       `chorus-fix ${sb.id} --bucket-c`);
   }
@@ -3663,14 +3665,15 @@ function generateTestingStrategy(slug) {
 // with a timestamped suffix first, same convention as generateAllTests(),
 // to never silently overwrite a test that may have already been run/
 // validated/analysed via chorus-strengthen.
-function regenerateTestingStrategy(slug) {
+async function regenerateTestingStrategy(slug) {
   if (!currentSandbox) return;
   const sb = currentSandbox;
   const entry = (sb.testing || {})[slug];
   const file = entry ? entry.file : TESTING_FILES[slug];
-  if (!confirm(`Régénérer « ${TESTING_META[slug]?.label || slug} » (${file}) ?\n\n` +
-    `Le fichier existant sera d'abord sauvegardé avec un suffixe horodaté, ` +
-    `puis régénéré depuis la KB (chorus-create-project --strategy ${slug}).`)) return;
+  if (!await confirmDialog({
+    title: `Régénérer « ${TESTING_META[slug]?.label || slug} » (${file}) ?`,
+    consequence: 'Le fichier existant sera sauvegardé avec un suffixe horodaté, puis régénéré depuis la KB.',
+  })) return;
 
   const cmd = `Avant toute chose, sauvegarde le fichier de test existant "${file}" dans ${sb.id} `
     + `en le copiant avec un suffixe horodaté (ex: ${file}.bak-AAAAMMJJ-HHMMSS) dans le même dossier. `
@@ -3724,7 +3727,7 @@ function runTestingStrategy(slug) {
 // levelTerminalExec § ctx.kind), which the server uses to (a) reject a 2nd
 // concurrent strengthen on the same sandbox and (b) cap the timeout at 45min
 // by default instead of 60 — see server/routes/terminal.js.
-function confirmRunStrengthen(slug) {
+async function confirmRunStrengthen(slug) {
   if (!currentSandbox) return;
   const sb      = currentSandbox;
   const meta    = TESTING_META[slug];
@@ -3739,25 +3742,18 @@ function confirmRunStrengthen(slug) {
   const already = (_activeTerminalsCache || [])
     .find(t => t.sbId === sb.id && t.kind === 'strengthen');
   if (already) {
-    alert(
-      `Un chorus-strengthen est déjà en cours sur ce sandbox ` +
-      `(depuis ${Math.round((already.elapsedMs || 0) / 60000)} min).\n\n` +
-      `Attendez sa fin avant d'en relancer un — l'exécution concurrente de ` +
-      `plusieurs chorus-strengthen est fortement déconseillée (risque CPU élevé).`
-    );
+    showNotification({
+      type: 'warning',
+      message: `chorus-strengthen déjà en cours (depuis ${Math.round((already.elapsedMs || 0) / 60000)} min).`,
+      detail: "Attendez sa fin avant d'en relancer un — exécution concurrente fortement déconseillée (risque CPU élevé).",
+    });
     return;
   }
 
-  const ok = confirm(
-    `Lancer chorus-strengthen sur le test « ${meta.label} » uniquement (${sb.id}) ?\n\n` +
-    `⚠️ Cette opération peut être LONGUE (plusieurs dizaines de minutes), ` +
-    `très consommatrice de CPU, et peut dans de rares cas entrer dans une ` +
-    `boucle de diagnostic prolongée côté moteur Perl.\n\n` +
-    `Un seul chorus-strengthen à la fois est autorisé par sandbox ` +
-    `(verrou serveur) — le timeout est plafonné à 45 min pour cette opération.\n\n` +
-    `Continuer ?`
-  );
-  if (!ok) return;
+  if (!await confirmDialog({
+    title: `Lancer chorus-strengthen sur le test « ${meta.label} » (${sb.id}) ?`,
+    consequence: '⚠️ Opération longue (dizaines de minutes), très consommatrice de CPU.\nUn seul chorus-strengthen à la fois est autorisé par sandbox (timeout : 45 min).',
+  })) return;
 
   // chorus-strengthen's documented trigger (`chorus-strengthen <sandbox>`)
   // always runs the FULL suite (all project-*.json) — there is no native
@@ -3963,7 +3959,7 @@ function launchConfirmFeedWithHigherMaxPasses(currentMaxPasses, nextAction) {
   if (input === null) return; // annulé
   const n = parseInt(input, 10);
   if (!Number.isInteger(n) || n <= current) {
-    alert(`Valeur invalide — le nouveau plafond doit être un entier strictement supérieur à ${current}.`);
+    showNotification({ type: 'warning', message: `Valeur invalide — le nouveau plafond doit être un entier strictement supérieur à ${current}.` });
     return;
   }
   launchConfirmFeed(n, nextAction);
@@ -4027,22 +4023,18 @@ async function fetchFeedStatus(sbId) {
 // revalide côté serveur avant d'écrire, puis rafraîchit immédiatement
 // l'affichage du bouton sans attendre le prochain tick de polling.
 async function unstickFeedStatus(sbId, feedStatus) {
-  const ok = window.confirm(
-    `Checkpoint "running" sans mise à jour depuis plus de ${Math.round(FEED_RUNNING_STALE_MS / 60000)} min ` +
-    `(dernière maj : ${feedStatus.lastUpdate || '?'}).\n\n` +
-    `Cela indique très probablement qu'une session chorus-feed --unattended précédente ` +
-    `a crashé (conteneur redémarré, process tué) sans jamais réécrire son statut.\n\n` +
-    `Débloquer le bouton (reset local à "waiting") ?`
-  );
-  if (!ok) return;
+  if (!await confirmDialog({
+    title: `Checkpoint "running" bloqué depuis plus de ${Math.round(FEED_RUNNING_STALE_MS / 60000)} min`,
+    consequence: `Dernière mise à jour : ${feedStatus.lastUpdate || '?'}\nCela indique probablement qu'une session chorus-feed --unattended précédente a crashé.\nDébloquer le bouton (reset à "waiting") ?`,
+  })) return;
   try {
     const r = await fetch(`${API}/api/sandboxes/${sbId}/feed-status/unstick`, { method: 'POST' });
     const d = await r.json();
-    if (!d.ok) { alert(`Échec du déblocage : ${d.error || 'erreur inconnue'}`); return; }
+    if (!d.ok) { showNotification({ type: 'error', message: `Échec du déblocage.`, detail: d.error || 'erreur inconnue' }); return; }
     const fs = await fetchFeedStatus(sbId);
     updateConfirmFeedBtn(fs, currentSandbox && currentSandbox.hasScoping);
   } catch (e) {
-    alert(`Échec du déblocage : ${e.message}`);
+    showNotification({ type: 'error', message: 'Échec du déblocage.', detail: e.message });
   }
 }
 
@@ -4390,16 +4382,12 @@ function selectProjectPipeline(projId) {
   document.getElementById('pipeline-modal-overlay').hidden = false;
 }
 
-function closePipelineModal() {
+async function closePipelineModal() {
   if (pipelineRunning) {
-    const ok = confirm(
-      'Un run.pl est en cours d\'exécution.\n\n' +
-      'Fermer ce panneau n\'interrompt PAS le traitement côté serveur — ' +
-      'il continue en arrière-plan, mais vous ne pourrez plus suivre sa progression ' +
-      'depuis cette fenêtre.\n\n' +
-      'Fermer quand même ?'
-    );
-    if (!ok) return;
+    if (!await confirmDialog({
+      title: 'Un run.pl est en cours d\'exécution.',
+      consequence: 'Fermer ce panneau n\'interrompt PAS le traitement côté serveur — il continue en arrière-plan, mais vous ne pourrez plus suivre sa progression.',
+    })) return;
   }
   document.getElementById('pipeline-modal-overlay').hidden = true;
 }
@@ -5593,9 +5581,9 @@ function lvlTermClearHistory(ctx) {
 
 /** Handler du bouton 🗑 — efface l'historique persisté ET l'affichage
  * courant du contexte actif, après confirmation (action non réversible). */
-function lvlTermClearHistoryConfirm() {
+async function lvlTermClearHistoryConfirm() {
   if (!_lvlTermCtx) return;
-  if (!confirm('Effacer définitivement l\'historique sauvegardé de ce terminal ?')) return;
+  if (!await confirmDialog({ title: 'Effacer définitivement l\'historique sauvegardé ?', destructive: true })) return;
   lvlTermClearHistory(_lvlTermCtx);
   const out = document.getElementById('lvl-term-output');
   document.querySelectorAll('.lvl-term-restore-sep').forEach(el => {
@@ -6010,17 +5998,13 @@ function openChorusCheckTerminal(action) {
   }, cmd);
 }
 
-function closeLevelTerminal() {
+async function closeLevelTerminal() {
   if (_lvlTermAbortCtrl) {
-    const ok = confirm(
-      'Une session ECA est en cours dans ce terminal.\n\n' +
-      'Fermer ce panneau (✕) interrompt la génération en cours et clôt ' +
-      'définitivement cette session ECA (son historique de conversation ' +
-      'sera perdu). Pour laisser le traitement continuer en arrière-plan ' +
-      'et le retrouver tel quel plus tard, utilisez plutôt « ➖ Réduire ».\n\n' +
-      'Fermer définitivement quand même ?'
-    );
-    if (!ok) return;
+    if (!await confirmDialog({
+      title: 'Session ECA en cours dans ce terminal.',
+      consequence: 'Fermer ce panneau interrompt la génération et perd l\'historique.\nPour laisser le traitement continuer, utilisez plutôt « ➖ Réduire ».',
+      destructive: true,
+    })) return;
     // Interrupt the ongoing stream before deleting the chat, otherwise the
     // generation would keep writing to a chat that has just been deleted
     // server-side (same sequence as levelTerminalStop()).
@@ -7668,7 +7652,7 @@ async function exportMdReport(format) {
     a.remove();
     URL.revokeObjectURL(blobUrl);
   } catch (e) {
-    alert(`Export ${format.toUpperCase()} échoué : ${e.message}`);
+    showNotification({ type: 'error', message: `Export ${format.toUpperCase()} échoué.`, detail: e.message });
   }
 }
 
@@ -8493,8 +8477,8 @@ async function sbcSourceAdd(evt) {
     const r = await fetch(`${API}/api/sandboxes/${currentSandbox.id}/corpus/sources`, { method: 'POST', body: fd });
     const d = await r.json();
     if (d.ok) await renderSbcSources(currentSandbox.id);
-    else alert('Erreur upload : ' + d.error);
-  } catch (e) { alert('Erreur réseau : ' + e.message); }
+    else showNotification({ type: 'error', message: 'Erreur upload.', detail: d.error });
+  } catch (e) { showNotification({ type: 'error', message: 'Erreur réseau lors de l\'upload.', detail: e.message }); }
   evt.target.value = '';
 }
 
@@ -8507,7 +8491,7 @@ function sbcSourceConvert(sbId, filename, tool) {
 
 function sbcSourcePassthrough(sbId, filename) {
   // Pour les .md/.txt : simple copie côté serveur — TODO endpoint dédié
-  alert(`Passthrough non encore implémenté pour ${filename} — copiez manuellement dans corpus/.`);
+  showNotification({ type: 'info', message: `Passthrough non encore implémenté pour ${filename}.`, detail: 'Copiez manuellement le fichier dans corpus/.' });
 }
 
 function sbcSourceAnalyze(sbId, filename) {
@@ -9525,7 +9509,7 @@ function startImport() {
   }
   if (!files.length) {
     fileInput.focus();
-    alert('Sélectionnez un ou plusieurs fichiers à importer.');
+    showNotification({ type: 'warning', message: 'Sélectionnez un ou plusieurs fichiers à importer.' });
     return;
   }
   if (!context || context === '__new_entity__') {
@@ -9605,7 +9589,7 @@ function startImport() {
     .catch((err) => {
       newProj.state = 'error';
       renderProjectsTab();
-      alert(`Échec de l'upload du fichier source : ${err.message}`);
+      showNotification({ type: 'error', message: "Échec de l'upload du fichier source.", detail: err.message });
     });
 }
 
