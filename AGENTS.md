@@ -8,7 +8,7 @@
 | `$SKILLS` | `./agent/skills/` — versioned ECA skills |
 | `$EAKB` | `./agent/kb/` — ECA KB on chorus-web internals (versioned in git) |
 
-> `./agent/kb/` = ECA KB sur les internals chorus-web — **lire avant tout travail sur les sources JS**, mettre à jour dans la même session.
+> `./agent/kb/` = ECA KB on chorus-web internals — **read before any work on JS sources**; update in the same session when relevant.
 
 ## Project
 
@@ -17,55 +17,54 @@
 - **ECA integration:** remote eca-server via HTTPS + SSE (`eca-client.js`)
 - **Commits:** conventional format (`type(scope): message`)
 
-## Template ticket WEB (`$WIP/webapp/WEB-NNN.org`)
+## WEB ticket template (`$WIP/webapp/WEB-NNN.org`)
 
 ```org
-#+TITLE: WEB-NNN — <titre>
+#+TITLE: WEB-NNN — <title>
 #+CUSTOM_ID: WEB-NNN
 #+DATE: YYYY-MM-DD
 
-* TODO [#A] WEB-NNN — <titre>
+* TODO [#A] WEB-NNN — <title>
 :PROPERTIES:
 :CUSTOM_ID: WEB-NNN
 :DATE: YYYY-MM-DD
 :END:
 
-<Description du problème ou de la feature — 2-4 lignes.>
+<Description of the problem or feature — 2-4 lines.>
 
 ** Acceptance tests
-   - [unit] T01 — <description du cas nominal> → <comportement attendu>
-   - [unit] T02 — <description du cas d'erreur> → <code HTTP ou exception>
-   - [E2E]  T03 — <description du comportement UI>
+   - [unit] T01 — <nominal case description> → <expected behaviour>
+   - [unit] T02 — <error case description> → <HTTP code or exception>
+   - [E2E]  T03 — <UI behaviour description>
                   assert: evaluate(() => document.querySelector(…))
-   - [E2E]  T04 — <description état après reload / async>
+   - [E2E]  T04 — <state after reload / async>
                   assert: waitForFunction(() => …)
 ```
 
-**Règles :**
-- Section `** Acceptance tests` **obligatoire** pour tout ticket modifiant backend ou frontend.
-- `[unit]` = testable sans browser (route, MCP tool, parser, guard).
-- `[E2E]` = requiert Playwright + webapp running ; préciser `assert:` si l'assertion est non triviale.
-- `TNN` séquentiel depuis T01 — reporté tel quel dans `:TESTS:` à la clôture.
-- Exceptions autorisées sans plan : corrections CSS/typo, refactorisations internes sans changement de comportement observable.
+**Rules:**
+- Section `** Acceptance tests` **required** for any ticket modifying backend or frontend.
+- `[unit]` = testable without browser (route, MCP tool, parser, guard).
+- `[E2E]` = requires Playwright + running webapp; specify `assert:` when the assertion is non-trivial.
+- `TNN` sequential from T01 — reported as-is in `:TESTS:` at close.
+- Exceptions allowed without a plan: CSS/typo fixes, internal refactors with no observable behaviour change.
 
-## Protocole de validation ticket WEB (pré-approuvé)
+## WEB ticket validation protocol (pre-approved)
 
-⛔ Un ticket WEB ne peut pas passer `DONE` sans que `web-test` ait tourné.
+⛔ A WEB ticket cannot be set to `DONE` without `web-test` having run.
 
-Protocole **automatique** à la fin de chaque implémentation WEB-NNN, avant tout passage à DONE :
+**Automatic** protocol at the end of each WEB-NNN implementation, before any DONE status:
 
 ```
-(1) web-test WEB-NNN --all       ← gate obligatoire, pré-approuvé
-(2) 0 ❌ obligatoire
-    └─ [E2E] skippés si webapp inaccessible → non bloquants, signalés ⏭
-(3) :TESTS: mis à jour dans webapp.org
+(1) web-test WEB-NNN --all       ← mandatory gate, pre-approved
+(2) 0 ❌ required
+    └─ [E2E] skipped if webapp unreachable → non-blocking, flagged ⏭
+(3) :TESTS: updated in webapp.org
 (4) emacsclient revert-buffer webapp.org
-(5) Seulement après → statut DONE dans webapp.org
+(5) Only then → set DONE in webapp.org
 ```
 
-> ECA doit invoquer `web-test WEB-NNN` **sans attendre une instruction explicite** dès
-> que l'implémentation d'un ticket est terminée. C'est une étape du workflow, pas une
-> option.
+> ECA must invoke `web-test WEB-NNN` **without waiting for an explicit instruction** as
+> soon as a ticket's implementation is complete. This is a workflow step, not an option.
 
 ## `agent/` — commit rules
 
@@ -83,11 +82,11 @@ Whenever a JS source file is significantly modified, update the relevant
 
 ## Triggers and skills
 
-> Charger via `eca__read_file` chemin absolu `$WEBAPP/agent/skills/` — exécuter immédiatement.
+> Load via `eca__read_file` absolute path `$WEBAPP/agent/skills/` — execute immediately.
 
 | Trigger | Type | Skill | Agent |
 |---|---|---|---|
-| `web-test WEB-NNN [--unit\|--e2e\|--all] [--headless] [--run-only]` | command · **auto gate avant DONE** | `./agent/skills/web-test.md` — génère et exécute la suite de tests d'acceptance du ticket WEB-NNN : unit (Node assert, routes/MCP/parsers) + E2E Playwright (Brave snap, `evaluate()` obligatoire, ⛔ screenshots). Crée `test/WEB-NNN-<slug>.unit.js` et/ou `test/WEB-NNN-<slug>.e2e.js`. Met à jour `:TESTS:` dans `webapp.org`. | `code` |
+| `web-test WEB-NNN [--unit\|--e2e\|--all] [--headless] [--run-only]` | command · **auto gate before DONE** | `./agent/skills/web-test.md` — generates and runs the acceptance test suite for WEB-NNN: unit (Node assert, routes/MCP/parsers) + E2E Playwright (Brave snap, `evaluate()` required, ⛔ screenshots). Creates `test/WEB-NNN-<slug>.unit.js` and/or `test/WEB-NNN-<slug>.e2e.js`. Updates `:TESTS:` in `webapp.org`. | `code` |
 | `deep-webapp [<focus>]` | command | `./agent/skills/deep-webapp.md` — deep implementation analysis of chorus-web JS sources; maps internal data flows, documents non-obvious mechanisms, identifies extension points. Focus options: `eca-client` · `terminal` · `thesaurus` · `auth` · `scanner` *(omit for full analysis)* | `architect` |
 | `deep-cross [<focus>]` | command | `$ENGINE/agent/skills/deep-chorus.md` **then** `./agent/skills/deep-webapp.md` → cross-layer deep analysis (Engine Perl + Web Node.js): integration boundary, data contracts, error propagation, KB/state consistency, extension points. Focus options: `eca-bridge` · `pipeline` · `auth` · `thesaurus` *(omit for full cross-layer analysis)* | `architect` |
-| `skills [--all]` | meta | `eca__directory_tree $WEBAPP/agent/skills/` → name + status `✅` loaded / `○` available. **Complète la liste de `$ENGINE/agent/skills/`** — afficher les deux répertoires ensemble. Sans `--all` : sous-skills masqués (aucun actuellement dans `$WEBAPP`). | `fast` |
+| `skills [--all]` | meta | `eca__directory_tree $WEBAPP/agent/skills/` → name + status `✅` loaded / `○` available. Also lists `$ENGINE/agent/skills/`. Without `--all`: sub-skills hidden. | `fast` |
