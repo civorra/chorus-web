@@ -418,6 +418,7 @@ input, select, textarea { font-family: inherit; }
   display: flex; align-items: center; justify-content: center;
   overflow: hidden;
 }
+#history-modal-overlay:not([open]) { display: none; }
 #history-modal-overlay::backdrop {
   background: rgba(5,10,20,.8);
   backdrop-filter: blur(4px);
@@ -467,6 +468,7 @@ input, select, textarea { font-family: inherit; }
 .hm-empty { text-align: center; padding: 32px 0; color: var(--text-muted); font-size: 13px; }
 
 /* Corpus modal — WEB-050: <dialog> */
+#corpus-modal-overlay:not([open]) { display: none; }
 #corpus-modal-overlay {
   border: none; background: transparent; padding: 16px;
   width: 100vw; height: 100vh;
@@ -1511,6 +1513,7 @@ mark.lvl-term-search-hit-active {
   backdrop-filter: blur(4px);
 }
 #modal-overlay[hidden] { display: none !important; }
+#newsb-modal-overlay:not([open]) { display: none; }
 #newsb-modal-overlay {
   border: none; background: transparent; padding: 16px;
   width: 100vw; height: 100vh;
