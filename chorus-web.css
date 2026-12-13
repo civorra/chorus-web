@@ -2192,6 +2192,15 @@ mark.lvl-term-search-hit-active {
 .yml-cmt   { color: #2A4A6A; }
 .yml-head  { color: #E88A30; font-weight: 600; }
 
+/* ─── WEB-046 : refresh timestamp indicator ─────────────── */
+.refresh-timestamp {
+  font-size: 10px; color: var(--text-muted);
+  font-family: 'JetBrains Mono', monospace;
+  opacity: 0.7;
+  transition: opacity 0.3s;
+}
+.refresh-timestamp.refreshing { opacity: 0.4; }
+
 /* ─── WEB-050 : NOTIFICATION TOASTS ─────────────────────── */
 #notification-container {
   position: fixed; bottom: 24px; right: 24px; z-index: 9999;

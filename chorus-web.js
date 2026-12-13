@@ -93,6 +93,54 @@ function buildSandboxEntryFromMcpLight(mcp, iconIndex) {
   };
 }
 
+// ─── LOAD PROJECT DETAIL (WEB-046) ────────────────────────────────────────
+// Recharge les données d'un projet depuis chorus_project_detail et met à jour
+// PROJECTS[sbId]. Retourne le projet mis à jour ou null en cas d'erreur.
+async function loadProjectDetail(sbId, entityId, projId) {
+  try {
+    const d = await mcpFetch('chorus_project_detail', {
+      sandbox: sbId, entity: entityId, project_slug: projId,
+    });
+    if (!d.ok || !d.project) throw new Error('Réponse vide');
+    // Mettre à jour le cache PROJECTS
+    if (!PROJECTS[sbId]) PROJECTS[sbId] = [];
+    const idx = PROJECTS[sbId].findIndex(p => p.id === projId);
+    if (idx >= 0) {
+      PROJECTS[sbId][idx] = { ...PROJECTS[sbId][idx], ...d.project };
+      return PROJECTS[sbId][idx];
+    }
+    PROJECTS[sbId].push(d.project);
+    return d.project;
+  } catch (err) {
+    if (err.isMcpDown) return null; // MCP down — continuer avec cache
+    console.warn('loadProjectDetail:', err.message);
+    return null;
+  }
+}
+
+// WEB-046 : expose _lastProjectRefreshTs globalement pour les tests E2E
+window._lastRefreshTs = 0;
+
+// WEB-046 — Met à jour l'indicateur "Mis à jour il y a X"
+function _updateRefreshTimestamp() {
+  window._lastRefreshTs = Date.now();
+  const el  = document.getElementById('pv-refresh-timestamp');
+  const sep = document.getElementById('pv-refresh-sep');
+  if (!el) return;
+  el.hidden = false;
+  if (sep) sep.hidden = false;
+  el.textContent = 'À l\'instant';
+  el.classList.remove('refreshing');
+  // Mettre à jour le texte toutes les 30s
+  if (el._refreshTimer) clearInterval(el._refreshTimer);
+  el._refreshTimer = setInterval(() => {
+    const ago = Math.round((Date.now() - window._lastRefreshTs) / 1000);
+    if (ago < 60)      el.textContent = `mis à jour il y a ${ago}s`;
+    else if (ago < 3600) el.textContent = `mis à jour il y a ${Math.floor(ago / 60)} min`;
+    else               el.textContent = `mis à jour il y a ${Math.floor(ago / 3600)} h`;
+  }, 30000);
+}
+
 // ─── LOAD SANDBOX DETAIL (WEB-043) ────────────────────────────────────────
 // Charge le détail complet d'un sandbox via chorus_sandbox_detail et met à
 // jour SANDBOXES/ENTITIES/PROJECTS. Appelé lazily au clic (selectSandbox)
@@ -489,9 +537,10 @@ async function refreshSandboxReports(sbId) {
 // ─── PROJECT PAGE ─────────────────────────────────────────────
 const TYPE_ICONS = { pdf: '📄', docx: '📝', zip: '🗜️', url: '🌐' };
 
-function selectProject(projId) {
+async function selectProject(projId) {
   if (!currentSandbox) return;
-  const proj = (PROJECTS[currentSandbox.id] || []).find(p => p.id === projId);
+  const sbId = currentSandbox.id;
+  let proj = (PROJECTS[sbId] || []).find(p => p.id === projId);
   if (!proj) return;
   // Fix (cache thésaurus périmé entre deux projets/sessions) — _pvThesaurusCache
   // n'est sinon jamais invalidé par une simple navigation (seul un F5 complet
@@ -500,7 +549,10 @@ function selectProject(projId) {
   // code, ou après une session thesaurus-assistant qui a modifié les fichiers
   // sur disque), le cache en mémoire resterait silencieusement périmé sans
   // cette invalidation explicite à chaque (re)sélection de projet.
-  delete _pvThesaurusCache[`${currentSandbox.id}/${proj.entity}/${proj.id}`];
+  delete _pvThesaurusCache[`${sbId}/${proj.entity}/${proj.id}`];
+  // WEB-046 : revalidation lazy — toujours recharger depuis MCP à la sélection
+  const fresh = await loadProjectDetail(sbId, proj.entity, projId);
+  if (fresh) proj = fresh;
   currentProject = proj;
 
   // Breadcrumb
@@ -530,6 +582,7 @@ function selectProject(projId) {
   document.getElementById('sb-item-' + currentSandbox.id)?.classList.add('active');
 
   renderProjectPage(proj, entLabel);
+  _updateRefreshTimestamp(); // WEB-046
 }
 
 function pvSwitchTab(name) {
@@ -10547,6 +10600,43 @@ function exportSettingsJSON() {
   a.download = 'chorus-settings.json';
   a.click();
 }
+
+// ─── WEB-046 : visibilitychange — refresh projet courant ──────
+(function _registerVisibilityRefresh() {
+  const DEBOUNCE_MS = 5000; // 5 secondes
+  let _visibilityTimer = null;
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (_visibilityTimer) clearTimeout(_visibilityTimer);
+    _visibilityTimer = setTimeout(async () => {
+      _visibilityTimer = null;
+      if (!currentProject || !currentSandbox) return;
+      // Page projet visible → recharger les données
+      const sbId   = currentSandbox.id;
+      const projId = currentProject.id;
+      const entity = currentProject.entity;
+      if (!entity) return;
+
+      const ts = document.getElementById('pv-refresh-timestamp');
+      if (ts) ts.classList.add('refreshing');
+
+      const fresh = await loadProjectDetail(sbId, entity, projId);
+      if (fresh) {
+        // Refresh sans perdre l'onglet actif
+        const activeTab = document.querySelector('.pv-tab-btn.active')?.dataset?.tab
+          || document.querySelector('.pv-tab-panel.active')?.id?.replace('pv-tab-', '');
+        const ents = (ENTITIES[sbId] || []);
+        const ent  = ents.find(e => e.id === entity);
+        renderProjectPage(fresh, ent ? ent.label : entity);
+        if (activeTab) pvSwitchTab(activeTab);
+        _updateRefreshTimestamp();
+      } else if (ts) {
+        ts.classList.remove('refreshing');
+      }
+    }, DEBOUNCE_MS);
+  });
+})();
 
 // ─── BOOT ─────────────────────────────────────────────────────
 init();
