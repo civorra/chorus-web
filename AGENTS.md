@@ -48,6 +48,25 @@
 - `TNN` séquentiel depuis T01 — reporté tel quel dans `:TESTS:` à la clôture.
 - Exceptions autorisées sans plan : corrections CSS/typo, refactorisations internes sans changement de comportement observable.
 
+## Protocole de validation ticket WEB (pré-approuvé)
+
+⛔ Un ticket WEB ne peut pas passer `DONE` sans que `web-test` ait tourné.
+
+Protocole **automatique** à la fin de chaque implémentation WEB-NNN, avant tout passage à DONE :
+
+```
+(1) web-test WEB-NNN --all       ← gate obligatoire, pré-approuvé
+(2) 0 ❌ obligatoire
+    └─ [E2E] skippés si webapp inaccessible → non bloquants, signalés ⏭
+(3) :TESTS: mis à jour dans webapp.org
+(4) emacsclient revert-buffer webapp.org
+(5) Seulement après → statut DONE dans webapp.org
+```
+
+> ECA doit invoquer `web-test WEB-NNN` **sans attendre une instruction explicite** dès
+> que l'implémentation d'un ticket est terminée. C'est une étape du workflow, pas une
+> option.
+
 ## `agent/` — commit rules
 
 - `agent/skills/` — **must be committed**: versioned skills
