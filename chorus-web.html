@@ -531,8 +531,8 @@
   </div>
 </div>
 
-<!-- History modal -->
-<div id="history-modal-overlay" hidden onclick="if(event.target===this)closeHistoryModal()">
+<!-- History modal — WEB-050: migrated to <dialog> -->
+<dialog id="history-modal-overlay">
   <div class="history-modal">
     <div class="hm-header">
       <div style="flex:1;min-width:0">
@@ -543,10 +543,10 @@
     </div>
     <div class="hm-body" id="hm-body"></div>
   </div>
-</div>
+</dialog>
 
-<!-- Corpus modal -->
-<div id="corpus-modal-overlay" hidden onclick="if(event.target===this)closeCorpusModal()">
+<!-- Corpus modal — WEB-050: migrated to <dialog> -->
+<dialog id="corpus-modal-overlay">
   <div class="corpus-modal">
     <div class="cm-header">
       <div style="flex:1;min-width:0">
@@ -559,11 +559,11 @@
     <div class="cm-filter-bar" id="cm-filter-bar"></div>
     <div class="cm-body" id="cm-body"></div>
   </div>
-</div>
+</dialog>
 
 <!-- Import modal -->
-<!-- ─── NEW SANDBOX MODAL ──────────────────────────────────── -->
-<div id="newsb-modal-overlay" hidden>
+<!-- ─── NEW SANDBOX MODAL ──────────────────────────────────── WEB-050: <dialog> -->
+<dialog id="newsb-modal-overlay">
   <div class="modal" id="newsb-modal-content" style="max-width:440px">
     <h2>Nouveau sandbox</h2>
     <div class="form-group">
@@ -602,11 +602,11 @@
     </div>
     <div id="newsb-error" style="color:var(--red,#ef4444);font-size:13px;min-height:18px;margin-bottom:4px"></div>
     <div class="modal-footer">
-      <button class="btn btn-ghost" onclick="closeNewSbModal()">Annuler</button>
-      <button class="btn btn-primary" id="newsb-submit" onclick="createSandbox()">Créer le sandbox</button>
-    </div>
-  </div>
-</div>
+            <button class="btn btn-ghost" onclick="closeNewSbModal()">Annuler</button>
+            <button class="btn btn-primary" id="newsb-submit" onclick="createSandbox()">Créer le sandbox</button>
+          </div>
+        </div>
+      </dialog>
 
 <!-- NEW ENTITY MODAL supprimé — création d'entity via chorus-import-project -->
 
@@ -857,6 +857,9 @@
   </div>
 </div>
 
+<!-- WEB-050 — UI components (dialog stack + notifications) -->
+<script src="/ui/dialog.js"></script>
+<script src="/ui/notifications.js"></script>
 <script src="/chorus-web.js"></script>
 
 <!-- Settings overlay -->

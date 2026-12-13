@@ -96,6 +96,19 @@ app.get('/chorus-web.js', (req, res) => {
   res.setHeader('Expires', '0');
   res.sendFile(path.join(__dirname, 'chorus-web.js'));
 });
+// WEB-050 — UI component scripts
+app.get('/ui/dialog.js', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.sendFile(path.join(__dirname, 'ui', 'dialog.js'));
+});
+app.get('/ui/notifications.js', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.sendFile(path.join(__dirname, 'ui', 'notifications.js'));
+});
 
 // ── Frontend ──────────────────────────────────────────────────
 const HTML_FILE = path.join(__dirname, 'chorus-web.html');

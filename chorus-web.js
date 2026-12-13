@@ -7445,11 +7445,11 @@ function openHistoryModal(projId) {
     body.innerHTML = html;
   }
 
-  document.getElementById('history-modal-overlay').hidden = false;
+  openDialog('history-modal-overlay'); // WEB-050
 }
 
 function closeHistoryModal() {
-  document.getElementById('history-modal-overlay').hidden = true;
+  closeDialog('history-modal-overlay'); // WEB-050
 }
 
 // ─── ORG-MODE RENDERER ──────────────────────────────────────────
@@ -9033,7 +9033,7 @@ function openCorpusModal(projId) {
   document.getElementById('cm-proj-path').textContent = ctxPath;
 
   renderCorpusModal(proj);
-  document.getElementById('corpus-modal-overlay').hidden = false;
+  openDialog('corpus-modal-overlay'); // WEB-050
 }
 
 function renderCorpusModal(proj) {
@@ -9100,7 +9100,7 @@ function setCorpusFilter(filter, btn) {
 }
 
 function closeCorpusModal() {
-  document.getElementById('corpus-modal-overlay').hidden = true;
+  closeDialog('corpus-modal-overlay'); // WEB-050
 }
 
 function openImportModal(reimportProjId) {
@@ -9631,14 +9631,14 @@ function openNewSandboxModal() {
   document.getElementById('newsb-model').value = 'opus';
   document.getElementById('newsb-entity-path-preview').textContent = '';
   document.getElementById('newsb-error').textContent = '';
-  document.getElementById('newsb-modal-overlay').hidden = false;
+  openDialog('newsb-modal-overlay'); // WEB-050
   // Positionner le curseur après le préfixe suggéré
   nameEl.focus();
   nameEl.setSelectionRange(prefix.length, prefix.length);
 }
 
 function closeNewSbModal() {
-  document.getElementById('newsb-modal-overlay').hidden = true;
+  closeDialog('newsb-modal-overlay'); // WEB-050
 }
 
 // ── Bannière post-création : proposition d'ajout de sources corpus ────────
@@ -9730,9 +9730,7 @@ async function corpusPromptUpload(evt, sbId) {
         .replace(/^-+|-+$/g, '') || '…';
       document.getElementById('newsb-entity-path-preview').textContent = slug;
     });
-    document.getElementById('newsb-modal-overlay').addEventListener('click', function(e) {
-      if (e.target === this) closeNewSbModal();
-    });
+    // WEB-050: backdrop click handled by openDialog() — no manual listener needed
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
   else setup();

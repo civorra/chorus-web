@@ -409,15 +409,20 @@ input, select, textarea { font-family: inherit; }
 }
 .entity-group.collapsed .entity-proj-grid { display: none; }
 
-/* History modal */
+/* History modal — WEB-050: <dialog> (showModal / close) */
 #history-modal-overlay {
-  position: fixed; inset: 0; z-index: 110;
-  background: rgba(5,10,20,.8);
+  /* <dialog> overlay: fill viewport, center content */
+  border: none; background: transparent; padding: 16px;
+  width: 100vw; height: 100vh;
+  max-width: 100%; max-height: 100%;
   display: flex; align-items: center; justify-content: center;
-  padding: 16px;
+  overflow: hidden;
+}
+#history-modal-overlay::backdrop {
+  background: rgba(5,10,20,.8);
   backdrop-filter: blur(4px);
 }
-#history-modal-overlay[hidden] { display: none !important; }
+/* native <dialog> shows/hides via open attribute — no [hidden] override needed */
 .history-modal {
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -461,14 +466,18 @@ input, select, textarea { font-family: inherit; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
 .hm-empty { text-align: center; padding: 32px 0; color: var(--text-muted); font-size: 13px; }
 
-/* Corpus modal */
+/* Corpus modal — WEB-050: <dialog> */
 #corpus-modal-overlay {
-  position: fixed; inset: 0; z-index: 110;
-  background: rgba(5,10,20,.8);
+  border: none; background: transparent; padding: 16px;
+  width: 100vw; height: 100vh;
+  max-width: 100%; max-height: 100%;
   display: flex; align-items: center; justify-content: center;
-  padding: 16px; backdrop-filter: blur(4px);
+  overflow: hidden;
 }
-#corpus-modal-overlay[hidden] { display: none !important; }
+#corpus-modal-overlay::backdrop {
+  background: rgba(5,10,20,.8);
+  backdrop-filter: blur(4px);
+}
 /* Sandbox corpus modal — same visual family as #corpus-modal-overlay but
    reused for a richer panel (5 tabs) requiring more width/height;
    see inline sizes on .corpus-modal in this container.
@@ -1493,14 +1502,26 @@ mark.lvl-term-search-hit-active {
 }
 
 /* ─── IMPORT MODAL ───────────────────────────────────────── */
-#modal-overlay, #newsb-modal-overlay {
+/* #newsb-modal-overlay migrated to <dialog> (WEB-050) */
+#modal-overlay {
   position: fixed; inset: 0; z-index: 100;
   background: rgba(5, 10, 20, 0.75);
   display: flex; align-items: center; justify-content: center;
   padding: 16px;
   backdrop-filter: blur(4px);
 }
-#modal-overlay[hidden], #newsb-modal-overlay[hidden] { display: none !important; }
+#modal-overlay[hidden] { display: none !important; }
+#newsb-modal-overlay {
+  border: none; background: transparent; padding: 16px;
+  width: 100vw; height: 100vh;
+  max-width: 100%; max-height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+#newsb-modal-overlay::backdrop {
+  background: rgba(5, 10, 20, 0.75);
+  backdrop-filter: blur(4px);
+}
 .modal {
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -2170,3 +2191,72 @@ mark.lvl-term-search-hit-active {
 .yml-val   { color: #79C0A0; }
 .yml-cmt   { color: #2A4A6A; }
 .yml-head  { color: #E88A30; font-weight: 600; }
+
+/* ─── WEB-050 : NOTIFICATION TOASTS ─────────────────────── */
+#notification-container {
+  position: fixed; bottom: 24px; right: 24px; z-index: 9999;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+  pointer-events: none;
+  max-width: 400px;
+}
+.notification {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 12px 14px; border-radius: 8px;
+  background: var(--bg-surface); border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  font-size: 13px; color: var(--text-primary);
+  pointer-events: all;
+  animation: notif-in 0.2s ease;
+  min-width: 260px;
+}
+@keyframes notif-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.notification.notif-fade-out { opacity: 0; transition: opacity 0.3s ease; }
+.notification-success { border-color: var(--success, #4ade80); }
+.notification-warning { border-color: var(--warn, #f59e0b); }
+.notification-error   { border-color: var(--error, #ef4444); }
+.notification-info    { border-color: var(--accent, #3b82f6); }
+.notif-body { flex: 1; min-width: 0; }
+.notif-icon { flex-shrink: 0; }
+.notif-message { display: block; word-break: break-word; }
+.notif-detail { margin-top: 6px; }
+.notif-detail summary { font-size: 11px; color: var(--text-muted); cursor: pointer; }
+.notif-detail-pre {
+  font-size: 11px; color: var(--text-secondary); white-space: pre-wrap;
+  word-break: break-all; margin: 4px 0 0; max-height: 100px; overflow-y: auto;
+}
+.notif-close {
+  flex-shrink: 0; background: none; border: none; cursor: pointer;
+  color: var(--text-muted); font-size: 12px; padding: 0 2px; line-height: 1;
+  opacity: 0.7; align-self: flex-start;
+}
+.notif-close:hover { opacity: 1; }
+
+/* ─── WEB-050 : CONFIRM DIALOG ───────────────────────────── */
+.confirm-dialog {
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--bg-surface); padding: 0;
+  box-shadow: 0 24px 64px rgba(0,0,0,.5);
+  min-width: 320px; max-width: 440px;
+  animation: notif-in 0.15s ease;
+}
+.confirm-dialog::backdrop {
+  background: rgba(5,10,20,.7);
+  backdrop-filter: blur(4px);
+}
+.confirm-dialog-inner { padding: 24px; }
+.confirm-dialog-title {
+  margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--text-primary);
+}
+.confirm-dialog-consequence {
+  margin: 0 0 20px; font-size: 13px; color: var(--text-secondary); line-height: 1.5;
+}
+.confirm-dialog-actions {
+  display: flex; justify-content: flex-end; gap: 8px;
+}
+.btn-danger {
+  background: var(--error, #ef4444); color: #fff; border: none;
+}
+.btn-danger:hover { background: #dc2626; }
