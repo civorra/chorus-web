@@ -868,7 +868,12 @@ function registerCorpusSourcesTool(srv) {
         } catch {}
 
         const sources = fs.readdirSync(sourcesDir)
-          .filter(f => !f.startsWith('.'))
+          .filter(f => {
+            if (f.startsWith('.')) return false;
+            // Exclude subdirectories (e.g. split/ created by ENG-104 large-PDF split)
+            // Only files are normative sources — transient work dirs must stay hidden.
+            try { return fs.statSync(path.join(sourcesDir, f)).isFile(); } catch { return false; }
+          })
           .map(filename => {
             const ext  = path.extname(filename).toLowerCase();
             const slug = path.basename(filename, ext).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
