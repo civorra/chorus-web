@@ -122,6 +122,24 @@ async function run() {
       });
     });
 
+    // T05 — sbcSourceConvert() positionne _pendingCorpusAddDone (refresh après DONE)
+    // Régression : avant le fix, le panneau Sources ne se rafraîchissait pas après conversion.
+    await test('T05 — sbcSourceConvert() positionne _pendingCorpusAddDone (refresh post-DONE)', async () => {
+      await withMockedSources(browser, MOCK_HTML_SOURCE, async (page) => {
+        const hasCallback = await page.evaluate(() => {
+          // _pendingCorpusAddDone est un `let` dans thesaurus-panel.js —
+          // accessible comme variable (pas via window.) dans les scripts non-module.
+          _pendingCorpusAddDone = null;
+          if (typeof sbcSourceConvert === 'function') {
+            sbcSourceConvert('sb-test-wip', 'ias26.html', 'chorus-xml');
+          }
+          return typeof _pendingCorpusAddDone === 'function';
+        });
+        assert.ok(hasCallback,
+          '_pendingCorpusAddDone doit être une fonction après sbcSourceConvert() (refresh post-DONE absent avant fix)');
+      });
+    });
+
   } finally {
     await browser.close();
     console.log(`\n${'─'.repeat(55)}`);

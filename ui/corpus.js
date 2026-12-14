@@ -301,6 +301,8 @@ function sbcSplitPauseToggle(sbId, filename) {
 function sbcSourceConvert(sbId, filename, tool) {
   // WEB-038 fix: pass command as 3rd arg (autoCmd) — not as initialPrompt in
   // the context object, which openLevelTerminal never reads for auto-execution.
+  // Rafraîchir le panneau Sources après DONE (statut raw → converted).
+  _pendingCorpusAddDone = () => renderSbcSources(sbId);
   const cmd = `${tool} ${sbId} corpus/sources/${filename}`;
   openLevelTerminal('sandbox', { sbId }, cmd);
 }
