@@ -8915,15 +8915,24 @@ function sbcConfirmAddForce() {
   sbcConfirmAdd(true);
 }
 
-function sbcRollback(sbId, nnn, slug) {
-  if (!confirm(`Annuler l'ajout NNN=${nnn} (branche corpus-add/${nnn}-${slug}) ?\nCette action est irréversible pour la branche.`)) return;
+async function sbcRollback(sbId, nnn, slug) {
+  const ok = await confirmDialog({
+    title: `Annuler l'ajout ${nnn} ?`,
+    consequence: `La branche corpus-add/${nnn}-${slug} sera abandonnée. Cette action est irréversible pour la branche.`,
+    destructive: true,
+  });
+  if (!ok) return;
   const cmd = `chorus-corpus-add ${sbId} --rollback ${nnn}`;
   _pendingCorpusAddDone = () => renderSbcSources(sbId);
   openLevelTerminal('sandbox', { sbId }, cmd);
 }
 
 async function sbcMerge(sbId, nnn) {
-  if (!confirm(`Merger la branche corpus-add/${nnn}-* dans la branche courante ?`)) return;
+  const ok = await confirmDialog({
+    title: `Fusionner l'ajout ${nnn} dans la branche courante ?`,
+    consequence: `La branche corpus-add/${nnn}-* sera fusionnée dans la branche courante du dépôt du sandbox.`,
+  });
+  if (!ok) return;
   try {
     const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/merge/${nnn}`, { method: 'POST' });
     const d = await r.json();
