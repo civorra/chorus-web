@@ -759,9 +759,17 @@ function renderTestingTab() {
           Tout sélectionner
         </label>
         <button class="btn btn-primary btn-sm" ${_testsSelected.size === 0 ? 'disabled' : ''} onclick="runTestingSelection()">▶ Lancer la sélection (${_testsSelected.size})</button>
-        ${kbModeled ? `<button class="btn btn-ghost btn-sm" onclick="generateAllTests()" title="${nExisting > 0 ? 'Sauvegarde les tests existants puis relance chorus-create-project --batch' : 'Lance chorus-create-project --batch pour générer les 4 tests'}">🔄 ${nExisting > 0 ? 'Re-générer tous' : 'Générer tous'}</button>` : ''}
+        ${kbModeled ? `<button class="btn btn-ghost btn-sm" onclick="generateAllTests()"
+          title="${nExisting > 0
+            ? 'Sauvegarde les tests existants puis relance chorus-create-project --batch (4 sous-agents parallèles). ⚠️ Peut timeout sur une KB volumineuse — utilisez les boutons individuels en cas d\'échec.'
+            : 'Lance chorus-create-project --batch (4 sous-agents parallèles). ⚠️ Peut timeout sur une KB volumineuse — utilisez les boutons individuels en cas d\'échec.'}">
+          🔄 ${nExisting > 0 ? 'Re-générer tous' : 'Générer tous'}</button>` : ''}
         ${nExisting > 1 ? `<span style="font-size:11px;color:var(--text-muted)">${nExisting}/4 générés</span>` : ''}
       </div>
+      ${kbModeled ? `<div style="font-size:10px;color:var(--text-muted);margin-bottom:6px">
+        ⚠️ <strong>Générer tous</strong> lance 4 sous-agents en parallèle — peut timeout sur une KB volumineuse.
+        Utilisez les boutons individuels <em>+ Générer</em> par stratégie en cas d'échec.
+      </div>` : ''}
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px">
         ${cards}
       </div>
