@@ -31,6 +31,29 @@ Whenever a JS source file is significantly modified, update the relevant
 - `components.org` — if module behaviour or routing logic changes
 - `architecture.org` — if the overall data flow or layer structure changes
 
+## Module map — guide ECA (S-006)
+
+> **Before reading any frontend source:** identify the target domain below and load **only that file**.
+> Never load the full `chorus-web.js` (12 lines of bootstrap — no logic there since S-006).
+> `eca__read_file` is unlimited but reading a 1 500-line module is always better than a 10 000-line monolith.
+
+| Domain | File(s) to read first | Lines |
+|---|---|---|
+| Global state, MCP layer, init | `ui/data.js` | 536 |
+| Auth ECA, login flow, services status, settings | `ui/auth.js` | 1 007 |
+| Corpus modal, ajout source normative (sbcRollback/sbcMerge) | `ui/corpus.js` | 1 642 |
+| Dashboard, sidebar, sandbox navigation, breadcrumb | `ui/navigation.js` | 535 |
+| Pipeline feed, ecaShowCmd, inference engine panel | `ui/pipeline.js` | 1 487 |
+| Vue projet, onglet Aperçu, audit import | `ui/project.js` | 746 |
+| Renderers Markdown/org-mode, rule viewer, terminal helpers | `ui/renderers.js` | 1 374 |
+| Terminal ECA, task center, ring buffer, WEB-025d | `ui/terminal.js` | 1 779 |
+| Onglet Tests, convergence loop, strengthen/fix | `ui/tests.js` | 1 064 |
+| Thésaurus (onglet projet), assistant, post-confirmation | `ui/thesaurus-panel.js` | 982 |
+| Bootstrap SPA (router entry point) | `chorus-web.js` (12 l. — boot only) | 12 |
+| Route terminal (SSE, spawn, validation) | `server/routes/terminal.js` | 101 |
+| Logique métier terminal (session, ask_user, taskboard) | `server/services/terminal-service.js` | 912 |
+| MCP tools lecture sandbox/KB | `mcp/tools/sandbox.js` + `mcp/tools/kb-agent.js` | ~1 850 |
+
 ## Triggers and skills
 
 > Load via `eca__read_file` absolute path `$WEBAPP/agent/skills/` — execute immediately.
