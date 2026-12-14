@@ -397,7 +397,11 @@ router.get('/sandboxes/:sbId/corpus/sources', (req, res) => {
     }
 
     const rawFiles = fs.readdirSync(sourcesDir)
-      .filter(f => !f.startsWith('.'));
+      .filter(f => {
+        if (f.startsWith('.')) return false;
+        // Exclude subdirectories (e.g. split/ created by ENG-104 large-PDF split)
+        try { return fs.statSync(path.join(sourcesDir, f)).isFile(); } catch { return false; }
+      });
 
     const sources = rawFiles.map(filename => {
       const ext  = path.extname(filename).toLowerCase();
