@@ -893,7 +893,9 @@ function registerCorpusSourcesTool(srv) {
             const ext  = path.extname(filename).toLowerCase();
             const slug = path.basename(filename, ext).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
             const mdFile = [...corpusMds].find(m => {
-              const b = path.basename(m, '.md').replace(/^\d+-/, '');
+              const b = path.basename(m, '.md')
+                .replace(/^\d+-/, '')
+                .replace(/-(text|vision|content)$/, '');
               return b === slug || b === path.basename(filename, ext).toLowerCase();
             }) || null;
             let status = 'raw';

@@ -439,9 +439,12 @@ router.get('/sandboxes/:sbId/corpus/sources', (req, res) => {
       const base = path.basename(filename, ext);
       const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-      // Chercher un .md correspondant dans corpus/ (préfixe NNN- ignoré)
+      // Chercher un .md correspondant dans corpus/ (préfixe NNN- et suffixe
+      // de mode ignorés : -text, -vision, -content ajoutés par chorus-pdf/xml/word)
       const mdFile = [...corpusMds].find(m => {
-        const mBase = path.basename(m, '.md').replace(/^\d+-/, '');
+        const mBase = path.basename(m, '.md')
+          .replace(/^\d+-/, '')
+          .replace(/-(text|vision|content)$/, '');
         return mBase === slug || mBase === base.toLowerCase();
       }) || null;
 
