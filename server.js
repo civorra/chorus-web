@@ -96,19 +96,14 @@ app.get('/chorus-web.js', (req, res) => {
   res.setHeader('Expires', '0');
   res.sendFile(path.join(__dirname, 'chorus-web.js'));
 });
-// WEB-050 — UI component scripts
-app.get('/ui/dialog.js', (req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
-  res.sendFile(path.join(__dirname, 'ui', 'dialog.js'));
-});
-app.get('/ui/notifications.js', (req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
-  res.sendFile(path.join(__dirname, 'ui', 'notifications.js'));
-});
+// WEB-050 / S-006 — tous les modules ui/ servis sans cache
+app.use('/ui', require('express').static(path.join(__dirname, 'ui'), {
+  setHeaders: (res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  },
+}));
 
 // WEB-044 — vendor static assets (marked, highlight.js, fonts) — 7 jours de cache
 app.use('/vendor', require('express').static(path.join(__dirname, 'vendor'), {
