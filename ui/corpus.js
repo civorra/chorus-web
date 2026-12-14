@@ -164,19 +164,48 @@ async function renderSbcSources(sbId) {
     const canConvert = src.status === 'raw' && (tool || isPassthrough);
     const canAnalyze = src.status === 'converted' && kbModeled && !wipPresent;
 
+    // WEB-061 — badge + bouton split (priorité sur "Convertir ▶")
+    const sc = src.split_count || 0;
+    const sv = src.split_converted || 0;
+    const isChaining = _splitConvertCtx?.sbId === sbId && _splitConvertCtx?.filename === src.filename;
+    const isPaused   = isChaining && _splitConvertCtx.paused;
+
     let actions = '';
-    if (canConvert && !isPassthrough && tool) {
+    if (sc > 0) {
+      let splitBadge, splitBtn;
+      if (sv === 0) {
+        splitBadge = `<span style="font-size:11px;color:var(--accent);margin-right:4px">⚡ ${sc} sections</span>`;
+        splitBtn   = `<button class="btn btn-ghost btn-sm" style="font-size:12px;color:var(--accent)"
+          onclick="sbcSourceConvertSplit('${sbId}','${src.filename}')">⚡ Convertir le split</button>`;
+      } else if (sv < sc) {
+        splitBadge = `<span style="font-size:11px;color:var(--accent);margin-right:4px">⚡ ${sv}/${sc} ✅</span>`;
+        if (isChaining && !isPaused) {
+          splitBtn = `<button class="btn btn-ghost btn-sm" data-action="pause-split" style="font-size:12px"
+            onclick="sbcSplitPauseToggle('${sbId}','${src.filename}')">⏸ Pause</button>`;
+        } else if (isPaused) {
+          splitBtn = `<button class="btn btn-ghost btn-sm" data-action="pause-split" style="font-size:12px;color:var(--accent)"
+            onclick="sbcSplitPauseToggle('${sbId}','${src.filename}')">▶ Continuer</button>`;
+        } else {
+          splitBtn = `<button class="btn btn-ghost btn-sm" style="font-size:12px;color:var(--accent)"
+            onclick="sbcSourceConvertSplit('${sbId}','${src.filename}')">▶ Continuer (${sc - sv} restantes)</button>`;
+        }
+      } else {
+        splitBadge = `<span style="font-size:11px;color:var(--green,#10b981);margin-right:4px">✅ ${sc}/${sc}</span>`;
+        splitBtn   = '';
+      }
+      actions = splitBadge + splitBtn;
+    } else if (canConvert && !isPassthrough && tool) {
       actions = `<button class="btn btn-ghost btn-sm" style="font-size:12px"
         onclick="sbcSourceConvert('${sbId}','${src.filename}','${tool}')">Convertir ▶</button>`;
     } else if (canConvert && isPassthrough) {
       actions = `<button class="btn btn-ghost btn-sm" style="font-size:12px"
         onclick="sbcSourcePassthrough('${sbId}','${src.filename}')">Ajouter au corpus ▶</button>`;
     }
-    if (canAnalyze) {
+    if (canAnalyze && sc === 0) {
       actions += `<button class="btn btn-ghost btn-sm" style="font-size:12px;color:var(--accent)"
         onclick="sbcSourceAnalyze('${sbId}','${src.filename}')">🔬 Analyser l'impact</button>`;
     }
-    if (src.status === 'raw' && !kbModeled && !canConvert) {
+    if (src.status === 'raw' && !kbModeled && !canConvert && sc === 0) {
       actions = `<span style="font-size:11px;color:var(--text-muted)">dépôt brut</span>`;
     }
 
@@ -214,6 +243,57 @@ async function sbcSourceAdd(evt) {
     else showNotification({ type: 'error', message: 'Erreur upload.', detail: d.error });
   } catch (e) { showNotification({ type: 'error', message: 'Erreur réseau lors de l\'upload.', detail: e.message }); }
   evt.target.value = '';
+}
+
+// WEB-061 — Bouton ⚡ Convertir le split ─────────────────────────────────
+
+/**
+ * Lance la conversion séquentielle des sous-PDFs via chorus-pdf --convert-split.
+ * Une session ECA par section ; chaînage automatique via _pendingCorpusAddDone.
+ */
+function sbcSourceConvertSplit(sbId, filename) {
+  _splitConvertCtx = { sbId, filename, paused: false };
+  const cmd = `chorus-pdf ${sbId} corpus/sources/${filename} --convert-split`;
+  _pendingCorpusAddDone = async () => _splitConvertOnDone(sbId, filename);
+  openLevelTerminal('sandbox', { sbId }, cmd);
+}
+
+/**
+ * Callback interne appelé par terminal.js à chaque DONE d'une section split.
+ * Rafraîchit le badge et ré-injecte la commande si pending > 0 et non pausé.
+ */
+async function _splitConvertOnDone(sbId, filename) {
+  await renderSbcSources(sbId);
+  if (!_splitConvertCtx || _splitConvertCtx.paused) return;
+  try {
+    const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/sources`);
+    const d = await r.json();
+    const src = (d.sources || []).find(s => s.filename === filename);
+    if (src && (src.split_count || 0) > 0 && (src.split_converted || 0) < src.split_count) {
+      const cmd = `chorus-pdf ${sbId} corpus/sources/${filename} --convert-split`;
+      _pendingCorpusAddDone = async () => _splitConvertOnDone(sbId, filename);
+      openLevelTerminal('sandbox', { sbId }, cmd);
+    } else {
+      // Toutes les sections converties
+      _splitConvertCtx = null;
+      await renderSbcSources(sbId);
+    }
+  } catch {}
+}
+
+/**
+ * Bascule pause/reprise du chaînage --convert-split.
+ * En reprise, ré-injecte la commande dans un nouveau terminal.
+ */
+function sbcSplitPauseToggle(sbId, filename) {
+  if (!_splitConvertCtx || _splitConvertCtx.sbId !== sbId || _splitConvertCtx.filename !== filename) return;
+  _splitConvertCtx.paused = !_splitConvertCtx.paused;
+  renderSbcSources(sbId);
+  if (!_splitConvertCtx.paused) {
+    const cmd = `chorus-pdf ${sbId} corpus/sources/${filename} --convert-split`;
+    _pendingCorpusAddDone = async () => _splitConvertOnDone(sbId, filename);
+    openLevelTerminal('sandbox', { sbId }, cmd);
+  }
 }
 
 function sbcSourceConvert(sbId, filename, tool) {
@@ -266,6 +346,11 @@ function sbcLaunchFeedInit(sbId) {
 let _sbcCurrentSbId   = null;
 let _sbcCurrentFile   = null;
 let _sbcStructChange  = false;
+
+// WEB-061 — état du chaînage --convert-split
+// { sbId: string, filename: string, paused: boolean } | null
+// var (non let) : accessible depuis window dans les tests E2E (evaluate).
+var _splitConvertCtx = null; // eslint-disable-line no-var
 
 async function sbcOpenImpactPanel(sbId, filename) {
   _sbcCurrentSbId  = sbId;

@@ -352,6 +352,37 @@ router.post('/sandboxes', (req, res) => {
   }
 });
 
+// ── Helpers split (WEB-061) ───────────────────────────────────────────────
+
+/**
+ * Compte les sous-PDFs dans corpus/sources/split/ (produits par ENG-104).
+ * Retourne 0 si le répertoire n'existe pas ou si la source n'est pas un PDF.
+ */
+function computeSplitCount(sourcesDir, filename) {
+  if (!/\.pdf$/i.test(filename)) return 0;
+  const splitDir = path.join(sourcesDir, 'split');
+  if (!fs.existsSync(splitDir)) return 0;
+  try {
+    return fs.readdirSync(splitDir).filter(f => {
+      if (!/\.pdf$/i.test(f)) return false;
+      try { return fs.statSync(path.join(splitDir, f)).isFile(); } catch { return false; }
+    }).length;
+  } catch { return 0; }
+}
+
+/**
+ * Lit le nombre de sections déjà converties depuis .chorus-split-state-<slug>.json.
+ * Retourne 0 si le fichier d'état n'existe pas encore.
+ */
+function readSplitConverted(sbPath, slug) {
+  const stateFile = path.join(sbPath, `.chorus-split-state-${slug}.json`);
+  if (!fs.existsSync(stateFile)) return 0;
+  try {
+    const d = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    return (d.sections || []).filter(s => s.status === 'done').length;
+  } catch { return 0; }
+}
+
 // ── GET /sandboxes/:sbId/corpus/sources ──────────────────────────────────
 //
 // Liste les fichiers de corpus/sources/ avec leur statut de conversion :
@@ -421,7 +452,9 @@ router.get('/sandboxes/:sbId/corpus/sources', (req, res) => {
       let addedAt = null;
       try { addedAt = fs.statSync(path.join(sourcesDir, filename)).mtime.toISOString(); } catch {}
 
-      return { filename, slug, ext, status, mdFile, addedAt };
+      const split_count     = computeSplitCount(sourcesDir, filename);
+      const split_converted = split_count > 0 ? readSplitConverted(sbPath, slug) : 0;
+      return { filename, slug, ext, status, mdFile, addedAt, split_count, split_converted };
     });
 
     // Tri : intégrés en premier, puis convertis, puis bruts, par date desc
@@ -680,5 +713,9 @@ router.post('/sandboxes/:sbId/corpus/merge/:nnn', (req, res) => {
     res.status(500).json({ ok: false, error: err.message });
   }
 });
+
+// Helpers exportés pour les tests unitaires (WEB-061)
+router.computeSplitCount   = computeSplitCount;
+router.readSplitConverted  = readSplitConverted;
 
 module.exports = router;
