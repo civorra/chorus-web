@@ -368,3 +368,44 @@ System prompts for webapp-side LLM calls (pre-ECA delegation, MVP phase):
 | ~PROMPT_COMPLETE_REPORT~ | chorus-complete-report equivalent    |
 
 These will be replaced by real ECA skill invocations in MVP1.
+
+* Frontend modules — ui/*.js (S-006)
+
+Since S-006 (2026-12-14), ~chorus-web.js~ is a minimal bootstrap (12 lines).
+All frontend logic lives in 10 modules under ~ui/~.
+
+> **Rule for ECA:** before reading any frontend source, check the module map below
+> and load **only the relevant file** — never load ~chorus-web.js~ in full.
+> `eca__read_file` is unlimited, but a 10 000-line monolith is never needed
+> when the target module is under 2 000 lines.
+
+** Module map — domain → file
+
+| Module | Responsibility | Size | Key exported functions |
+|---+---+---+---|
+| ~ui/data.js~ | Global state, MCP helpers, ~loadSandboxDetail~, ~loadProjectDetail~, ~INIT~ | 536 l. | ~mcpFetch~, ~loadSandboxDetail~, ~loadProjectDetail~, ~buildSandboxEntryFromMcpLight~, ~init~, ~initFromServer~ |
+| ~ui/auth.js~ | ECA login flow, auth status, service status, engine badge, settings drawer, services modal, a11y, hamburger | 1 007 l. | ~bootServices~, ~ecaShowDispatch~, ~openSettings~, ~openServicesModal~, ~loadSettingsFromStorage~ |
+| ~ui/corpus.js~ | Sandbox corpus modal (onglet Corpus), ajout source normative (~sbcRollback~, ~sbcMerge~), impact panel, corpus upload, project name validation | 1 642 l. | ~openSandboxCorpus~, ~openCorpusModal~, ~sbcRollback~, ~sbcMerge~, ~openAddSourceModal~, ~openCorpusUploadPrompt~ |
+| ~ui/navigation.js~ | Dashboard global, sidebar, breadcrumb, ~selectSandbox~, entity selection, projects tab | 535 l. | ~renderGlobalDashboard~, ~renderSidebar~, ~selectSandbox~, ~goHome~, ~renderBreadcrumb~ |
+| ~ui/pipeline.js~ | Pipeline feed, confirm→feed, feed status polling, pipeline panel render, inference engine panel, ~ecaShowCmd~ | 1 487 l. | ~ecaShowCmd~, ~runPipelineFeed~, ~renderPipelinePanel~, ~pollFeedStatus~, ~confirmAndFeed~ |
+| ~ui/project.js~ | Page projet, onglet Aperçu, audit import (~startAuditResolveMapping~, ~startAuditEnrichKb~), project row, tabs switcher | 746 l. | ~renderProjectPage~, ~pvSwitchTab~, ~startAuditResolveMapping~, ~startAuditEnrichKb~, ~renderProjectRow~ |
+| ~ui/renderers.js~ | Terminal helpers (~lvlTermAskUser~, ~lvlTermCopyReply~), Markdown inline/viewer, fold/unfold, org-mode renderer, cross-check viewer, rule viewer | 1 374 l. | ~renderMarkdownInline~, ~openMdView~, ~renderOrgMode~, ~renderRuleViewer~, ~lvlTermAskUser~, ~lvlTermCopyReply~ |
+| ~ui/terminal.js~ | Terminal ECA générique, task center (~lvlTermUpdateTaskboard~), WEB-025d watchdog, ring buffer, ~closeLevelTerminal~ | 1 779 l. | ~openLevelTerminal~, ~closeLevelTerminal~, ~lvlTermUpdateTaskboard~, ~lvlTermAddChunk~, ~openCheckchorTerminal~ |
+| ~ui/tests.js~ | Onglet Tests, boucle de convergence KB, strengthen panel, fix history, chorus-fix launcher | 1 064 l. | ~renderTestingTab~, ~renderConvergenceIndicator~, ~confirmRunChorusFix~, ~renderKbConvergenceWorkflow~ |
+| ~ui/thesaurus-panel.js~ | Tab Thésaurus (vue projet), inline resolution, thesaurus assistant (interactif + autonome), post-confirmation re-import | 982 l. | ~renderPvThesaurusTab~, ~startThesaurusAssistant~, ~pvThesConfirm~, ~pvThesReject~, ~startThesaurusPostImport~ |
+
+** Server-side terminal (S-006/WEB-056)
+
+| File | Responsibility | Size |
+|---+---+---|
+| ~server/routes/terminal.js~ | 5 Express routes (validation + delegation only) | 101 l. |
+| ~server/services/terminal-service.js~ | Business logic: ECA session lifecycle, SSE streaming, ask_user guard, taskboard relay, timeout watchdog | 912 l. |
+
+~terminal-service.js~ exports: ~startTerminalSession~ · ~createTerminalSession~ (alias) ·
+~handleEcaChunk~ · ~respondToAskUser~ · ~stopTerminalSession~ · ~deleteTerminalSession~ · ~getActiveTerminals~.
+
+** chorus-web.js (post-S-006)
+
+Minimal bootstrap — 12 lines. Only contains:
+1. Version comment + module list
+2. BOOT section: ~init()~, ~bootServices()~, ~loadSettingsFromStorage()~, ~initFromServer()~
