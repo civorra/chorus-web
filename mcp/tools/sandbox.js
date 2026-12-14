@@ -867,6 +867,21 @@ function registerCorpusSourcesTool(srv) {
             if (f.endsWith('.md')) corpusMds.add(f);
         } catch {}
 
+        // Helpers split (WEB-061)
+        const _splitCount = (sDir, fname) => {
+          if (!/\.pdf$/i.test(fname)) return 0;
+          const sd = path.join(sDir, 'split');
+          if (!fs.existsSync(sd)) return 0;
+          try { return fs.readdirSync(sd).filter(f => /\.pdf$/i.test(f) && fs.statSync(path.join(sd, f)).isFile()).length; }
+          catch { return 0; }
+        };
+        const _splitConverted = (sbP, slugStr) => {
+          const sf = path.join(sbP, `.chorus-split-state-${slugStr}.json`);
+          if (!fs.existsSync(sf)) return 0;
+          try { return (JSON.parse(fs.readFileSync(sf, 'utf8')).sections || []).filter(s => s.status === 'done').length; }
+          catch { return 0; }
+        };
+
         const sources = fs.readdirSync(sourcesDir)
           .filter(f => {
             if (f.startsWith('.')) return false;
@@ -884,8 +899,9 @@ function registerCorpusSourcesTool(srv) {
             let status = 'raw';
             if (mdFile && integratedSlugs.has(slug)) status = 'integrated';
             else if (mdFile) status = 'converted';
-            let md_file = mdFile;
-            return { filename, ext, status, md_file };
+            const split_count     = _splitCount(sourcesDir, filename);
+            const split_converted = split_count > 0 ? _splitConverted(sbPath, slug) : 0;
+            return { filename, ext, status, md_file: mdFile, split_count, split_converted };
           });
         return { content: [{ type: 'text', text: JSON.stringify({ ok: true, sources }) }] };
       } catch (err) {
