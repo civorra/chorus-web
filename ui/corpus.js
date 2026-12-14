@@ -65,6 +65,8 @@ const CORPUS_TOOLS = {
   '.xlsx': 'chorus-excel',
   '.csv':  'chorus-excel',
   '.xml':  'chorus-xml',
+  '.html': 'chorus-xml',   // WEB-062
+  '.htm':  'chorus-xml',   // WEB-062
   '.md':   null,
   '.txt':  null,
 };
