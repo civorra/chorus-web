@@ -489,4 +489,47 @@ function renderProjectsTab() {
   });
 
   if (currentEntityId) {
-    document.getEl
+    document.getElementById('imported-list').innerHTML = imported.length
+      ? `<div class="proj-list">${sortByLastRun(imported).map(p => projRow(p)).join('')}</div>`
+      : `<div class="empty-state"><div class="es-icon">📂</div><div class="es-title">Aucun projet importé</div><div class="es-sub">Cliquez "Import project" pour commencer</div></div>`;
+
+    const availableSection = document.getElementById('available-section');
+    if (available.length) {
+      availableSection.style.display = 'block';
+      document.getElementById('available-list').innerHTML =
+        `<div class="proj-list">${sortByLastRun(available).map(p => projRow(p)).join('')}</div>`;
+    } else {
+      // Rien à afficher : on masque toute la section (titre inclus) pour
+      // ne pas gaspiller d'espace vertical avec une info redondante.
+      availableSection.style.display = 'none';
+      document.getElementById('available-list').innerHTML = '';
+    }
+    return;
+  }
+
+  // Vue multi-entities : masquer la section "Available" si la liste est vide.
+  document.getElementById('available-section').style.display = available.length ? 'block' : 'none';
+
+  // Vue multi-entities (aucune sélection) — groupes collapsibles par entity
+  const entityOrder = entities.map(c => c.id);
+  const allEntityIds = [...new Set([...entityOrder, ...projs.map(p => p.entity || '_none')])];
+
+  let importedHtml = '';
+  if (imported.length === 0) {
+    importedHtml = `<div class="empty-state"><div class="es-icon">📂</div><div class="es-title">Aucun projet importé</div><div class="es-sub">Sélectionnez une entity pour importer un projet</div></div>`;
+  } else {
+    for (const entityId of allEntityIds) {
+      const grp = imported.filter(p => (p.entity || '_none') === entityId);
+      if (grp.length) importedHtml += renderEntityGroup(grp, entityId, 'imp');
+    }
+  }
+  document.getElementById('imported-list').innerHTML = importedHtml;
+
+  let availableHtml = '';
+  for (const entityId of allEntityIds) {
+    const grp = available.filter(p => (p.entity || '_none') === entityId);
+    if (grp.length) availableHtml += renderEntityGroup(grp, entityId, 'avail');
+  }
+  document.getElementById('available-list').innerHTML = availableHtml;
+}
+
