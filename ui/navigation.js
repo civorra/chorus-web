@@ -155,7 +155,7 @@ function renderGlobalDashboard() {
             ${sb.desc ? `<div class="sb-ov-desc"><span style="font-size:11px;color:var(--text-muted)">${sb.desc}</span></div>` : ''}
           </div>
           <button class="btn btn-ghost btn-sm" style="margin-left:auto;flex-shrink:0"
-            title="Terminal ECA — sandbox ${sb.id}"
+            title="Terminal AI — sandbox ${sb.id}"
             onclick="event.stopPropagation(); openLevelTerminal('sandbox', {sbId:'${sb.id}'})">🖥️</button>
         </div>
         <div class="sb-ov-stats">
@@ -384,7 +384,7 @@ function renderProjectsTab() {
         <button class="btn btn-ghost btn-sm" onclick="clearEntitySelection()">← Sandbox</button>
         <span class="entity-folder">${label}</span>
         <span class="entity-path">${entPath}/</span>
-        <button class="btn btn-ghost btn-sm" title="Terminal ECA — entity ${label}" onclick="openLevelTerminal('entity', {sbId:'${sbId}', entityId:'${currentEntityId}', entityLabel:'${label}'})">🖥️</button>
+        <button class="btn btn-ghost btn-sm" title="Terminal AI — entity ${label}" onclick="openLevelTerminal('entity', {sbId:'${sbId}', entityId:'${currentEntityId}', entityLabel:'${label}'})">🖥️</button>
       `;
     } else {
       scopeBar.style.display = 'none';
@@ -463,7 +463,7 @@ function renderProjectsTab() {
           <span class="entity-folder">${label}</span>
           <span class="entity-path">${ctxPath}</span>
           <span style="margin-left:auto;font-size:11px;color:var(--text-muted)">${count} projet${count > 1 ? 's' : ''}</span>
-          <button class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10px" title="Terminal ECA — entity ${label}" onclick="event.stopPropagation(); openLevelTerminal('entity', {sbId:'${sbId}', entityId:'${entityId}', entityLabel:'${label}'})">🖥️</button>
+          <button class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10px" title="Terminal AI — entity ${label}" onclick="event.stopPropagation(); openLevelTerminal('entity', {sbId:'${sbId}', entityId:'${entityId}', entityLabel:'${label}'})">🖥️</button>
         </div>
         <div class="entity-proj-grid">
           ${sortByLastRun(list).map(p => projCard(p)).join('')}
