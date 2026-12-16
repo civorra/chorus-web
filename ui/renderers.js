@@ -459,7 +459,7 @@ function openHistoryModal(projId) {
           <div style="display:flex;align-items:center;gap:2px;flex-shrink:0">
             ${miniIcons}
             ${viewBtn}
-            <button class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10px;flex-shrink:0" title="Terminal ECA — rapport ${r.label}" onclick="openLevelTerminal('report', {sbId:'${sbId}', entityId:'${proj.entity}', projId:'${projId}', projName:'${(proj.name||'').replace(/'/g,"\\'")}', reportFile:'${r.label}', explainFile:${r.explain_file ? `'${r.explain_file}'` : 'null'}, syntheseFile:${r.synthese_file ? `'${r.synthese_file}'` : 'null'}})">🖥️</button>
+            <button class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10px;flex-shrink:0" title="Terminal AI — rapport ${r.label}" onclick="openLevelTerminal('report', {sbId:'${sbId}', entityId:'${proj.entity}', projId:'${projId}', projName:'${(proj.name||'').replace(/'/g,"\\'")}', reportFile:'${r.label}', explainFile:${r.explain_file ? `'${r.explain_file}'` : 'null'}, syntheseFile:${r.synthese_file ? `'${r.synthese_file}'` : 'null'}})">🖥️</button>
           </div>
         </div>`;
       }
@@ -489,7 +489,7 @@ function openHistoryModal(projId) {
             title="Voir ${r.label}"
             onclick="openMdView('${sbId}', '${proj.entity}', '${projId}', '${r.label}')">👁️ ${label}</button>
           <button class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10px;flex-shrink:0"
-            title="Terminal ECA — ${r.label}"
+            title="Terminal AI — ${r.label}"
             onclick="openLevelTerminal('report', {sbId:'${sbId}', entityId:'${proj.entity}', projId:'${projId}', projName:'${(proj.name||'').replace(/'/g,"\\'")}', reportFile:'${r.label}', explainFile:${r.kind === 'explain' ? `'${r.label}'` : 'null'}, syntheseFile:${r.kind === 'summary' ? `'${r.label}'` : 'null'}})">🖥️</button>
         </div>`;
       }
@@ -742,7 +742,7 @@ function updateMdvTerminalArea(sbId, entityId, projId, filename) {
   const projName = (proj?.name || '').replace(/'/g, "\\'");
 
   area.innerHTML = `<button class="btn btn-ghost btn-sm"
-    title="Terminal ECA — ${filename}"
+    title="Terminal AI — ${filename}"
     onclick="openLevelTerminal('report', {sbId:'${sbId}', entityId:'${entityId}', projId:'${projId}', projName:'${projName}', reportFile:'${filename}', explainFile:'${filename}', syntheseFile:null})">🖥️ Terminal ECA</button>`;
 }
 

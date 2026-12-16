@@ -155,7 +155,7 @@ function renderGlobalDashboard() {
             ${sb.desc ? `<div class="sb-ov-desc"><span style="font-size:11px;color:var(--text-muted)">${sb.desc}</span></div>` : ''}
           </div>
           <button class="btn btn-ghost btn-sm" style="margin-left:auto;flex-shrink:0"
-            title="Terminal ECA — sandbox ${sb.id}"
+            title="Terminal AI — sandbox ${sb.id}"
             onclick="event.stopPropagation(); openLevelTerminal('sandbox', {sbId:'${sb.id}'})">🖥️</button>
         </div>
         <div class="sb-ov-stats">
@@ -384,7 +384,7 @@ function renderProjectsTab() {
         <button class="btn btn-ghost btn-sm" onclick="clearEntitySelection()">← Sandbox</button>
         <span class="entity-folder">${label}</span>
         <span class="entity-path">${entPath}/</span>
-        <button class="btn btn-ghost btn-sm" title="Terminal ECA — entity ${label}" onclick="openLevelTerminal('entity', {sbId:'${sbId}', entityId:'${currentEntityId}', entityLabel:'${label}'})">🖥️</button>
+        <button class="btn btn-ghost btn-sm" title="Terminal AI — entity ${label}" onclick="openLevelTerminal('entity', {sbId:'${sbId}', entityId:'${currentEntityId}', entityLabel:'${label}'})">🖥️</button>
       `;
     } else {
       scopeBar.style.display = 'none';
@@ -463,7 +463,7 @@ function renderProjectsTab() {
           <span class="entity-folder">${label}</span>
           <span class="entity-path">${ctxPath}</span>
           <span style="margin-left:auto;font-size:11px;color:var(--text-muted)">${count} projet${count > 1 ? 's' : ''}</span>
-          <button class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10px" title="Terminal ECA — entity ${label}" onclick="event.stopPropagation(); openLevelTerminal('entity', {sbId:'${sbId}', entityId:'${entityId}', entityLabel:'${label}'})">🖥️</button>
+          <button class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10px" title="Terminal AI — entity ${label}" onclick="event.stopPropagation(); openLevelTerminal('entity', {sbId:'${sbId}', entityId:'${entityId}', entityLabel:'${label}'})">🖥️</button>
         </div>
         <div class="entity-proj-grid">
           ${sortByLastRun(list).map(p => projCard(p)).join('')}
@@ -489,47 +489,4 @@ function renderProjectsTab() {
   });
 
   if (currentEntityId) {
-    document.getElementById('imported-list').innerHTML = imported.length
-      ? `<div class="proj-list">${sortByLastRun(imported).map(p => projRow(p)).join('')}</div>`
-      : `<div class="empty-state"><div class="es-icon">📂</div><div class="es-title">Aucun projet importé</div><div class="es-sub">Cliquez "Import project" pour commencer</div></div>`;
-
-    const availableSection = document.getElementById('available-section');
-    if (available.length) {
-      availableSection.style.display = 'block';
-      document.getElementById('available-list').innerHTML =
-        `<div class="proj-list">${sortByLastRun(available).map(p => projRow(p)).join('')}</div>`;
-    } else {
-      // Rien à afficher : on masque toute la section (titre inclus) pour
-      // ne pas gaspiller d'espace vertical avec une info redondante.
-      availableSection.style.display = 'none';
-      document.getElementById('available-list').innerHTML = '';
-    }
-    return;
-  }
-
-  // Vue multi-entities : masquer la section "Available" si la liste est vide.
-  document.getElementById('available-section').style.display = available.length ? 'block' : 'none';
-
-  // Vue multi-entities (aucune sélection) — groupes collapsibles par entity
-  const entityOrder = entities.map(c => c.id);
-  const allEntityIds = [...new Set([...entityOrder, ...projs.map(p => p.entity || '_none')])];
-
-  let importedHtml = '';
-  if (imported.length === 0) {
-    importedHtml = `<div class="empty-state"><div class="es-icon">📂</div><div class="es-title">Aucun projet importé</div><div class="es-sub">Sélectionnez une entity pour importer un projet</div></div>`;
-  } else {
-    for (const entityId of allEntityIds) {
-      const grp = imported.filter(p => (p.entity || '_none') === entityId);
-      if (grp.length) importedHtml += renderEntityGroup(grp, entityId, 'imp');
-    }
-  }
-  document.getElementById('imported-list').innerHTML = importedHtml;
-
-  let availableHtml = '';
-  for (const entityId of allEntityIds) {
-    const grp = available.filter(p => (p.entity || '_none') === entityId);
-    if (grp.length) availableHtml += renderEntityGroup(grp, entityId, 'avail');
-  }
-  document.getElementById('available-list').innerHTML = availableHtml;
-}
-
+    document.getEl
