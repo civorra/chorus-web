@@ -725,7 +725,7 @@ async function exportMdReport(format) {
   }
 }
 
-// "🖥️ Terminal ECA" button in the Markdown viewer footer — visible only for
+// "🖥️ Agent" button in the Markdown viewer footer — visible only for
 // explain-*.md reports (explicit request; other kinds — synthese-/compliance-report-
 // already have their own terminal button on their row in the report lists,
 // cf. pvReportButtons/openHistoryModal). Opens the ECA terminal at 'report'
@@ -743,7 +743,7 @@ function updateMdvTerminalArea(sbId, entityId, projId, filename) {
 
   area.innerHTML = `<button class="btn btn-ghost btn-sm"
     title="Terminal ECA — ${filename}"
-    onclick="openLevelTerminal('report', {sbId:'${sbId}', entityId:'${entityId}', projId:'${projId}', projName:'${projName}', reportFile:'${filename}', explainFile:'${filename}', syntheseFile:null})">🖥️ Terminal ECA</button>`;
+    onclick="openLevelTerminal('report', {sbId:'${sbId}', entityId:'${entityId}', projId:'${projId}', projName:'${projName}', reportFile:'${filename}', explainFile:'${filename}', syntheseFile:null})">🖥️ Agent</button>`;
 }
 
 // ─── CROSS-CHECK STATUS (explain-*.md viewer) ─────────────────────────────
