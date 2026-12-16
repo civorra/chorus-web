@@ -53,11 +53,12 @@ server.js, server/             Backend Express app (routers, helpers)
 chorus/                        Sandbox scanning & parsing modules
 eca-client.js                  ECA headless agent client (SSE, chat sessions)
 auth.js, prompts.js            Authentication, LLM prompt templates
-docker-compose.yml             Container deployment (services: eca-server, chorus)
+docker-compose.yml             Container deployment (3 services: chorus :3000, eca-server :7777 internal, chorus-mcp :3002)
 Dockerfile                     Multi-stage image (base → chorus / eca-server targets)
                                base: Perl + Python + LibreOffice tooling (shared)
                                chorus: Node.js webapp (port 3000)
-                               eca-server: ECA GraalVM headless agent (port 7777)
+                               eca-server: ECA GraalVM headless agent (port 7777 internal)
+mcp/Dockerfile                 chorus-mcp image (Node.js MCP server, port 3002)
 eca-config.json                ECA provider config (mounted in eca-server, no rebuild needed)
 chorus-entrypoint.sh           Container startup: make install + npm install + node
 setup.sh                       Host bootstrap: clone engine, create .env

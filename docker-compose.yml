@@ -78,7 +78,7 @@ services:
       # webapp (bouton "GitHub Copilot"), sans session Emacs/hôte préalable
       # — validé de bout en bout, mount désactivé pendant le test. ECA crée
       # alors lui-même son propre db.transit.json à l'intérieur du
-      # conteneur, de façon totalement autonome.x
+      # conteneur, de façon totalement autonome.
       #
       # Utilité résiduelle de ce mount : réutiliser une session OAuth
       # Anthropic Pro/Max ou Copilot DÉJÀ active sur l'hôte (ex. session
@@ -87,7 +87,7 @@ services:
       # Décommenter uniquement si ce raccourci est souhaité pour un poste
       # de dev donné ; sinon laisser commenté par défaut (déploiement
       # portable, zéro dépendance à l'environnement hôte).
-      - ${OAUTH_CREDENTIALS}:/root/.cache/eca/db.transit.json:ro
+      # - ${OAUTH_CREDENTIALS}:/root/.cache/eca/db.transit.json:ro
       # eca-config.json monté en volume : override du COPY Dockerfile.eca,
       # évite un rebuild pour changer de provider (Anthropic ↔ Copilot).
       - ./eca-config.json:/etc/eca/config.json:ro
@@ -120,15 +120,12 @@ services:
       # No PERL5LIB : modules Chorus::* installés via entrypoint make install.
       - PORT=3000
       # eca-server service (internal Compose network).
-      # ⚠️ HTTP temporaire (2026-11-30) : le certificat *.local.eca.dev de
-      # tls.eca.dev est expiré en amont (panne du renouvellement
-      # automatique côté projet ECA, hors de notre contrôle — voir
-      # eca-config.json § remote.tls pour le détail et la procédure de
-      # repassage en HTTPS dès correction amont). eca-server tourne alors
-      # en HTTP-only ([REMOTE-TLS] WARN au démarrage) ; on aligne ce client
-      # dessus plutôt que de forcer un HTTPS qui échoue (EPROTO/"wrong
-      # version number"). Trafic interne au réseau Compose uniquement —
-      # pas d'exposition externe, risque limité.
+      # Connexion interne au réseau Compose uniquement — pas d'exposition externe.
+      # ⚠️ Note (2026-11-30) : si le certificat *.local.eca.dev de tls.eca.dev
+      # est expiré, eca-server bascule en HTTP-only ([REMOTE-TLS] WARN).
+      # Dans ce cas, remplacer https:// par http:// ci-dessous jusqu'à
+      # correction du certificat amont (vérifier :
+      # openssl x509 -in <(curl -s https://tls.eca.dev/local-eca-dev-fullchain.pem) -noout -dates).
       - ECA_SERVER_URL=https://eca-server:7777
       - ECA_REMOTE_PASSWORD=${ECA_REMOTE_PASSWORD:-changeme-local-dev}
       # Nom du conteneur eca-server (pour docker restart via socket).

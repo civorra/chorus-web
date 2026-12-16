@@ -54,23 +54,31 @@ open http://localhost:3000
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────┐
-│  Host                                       │
-│    engine/    ← Chorus Engine repo (Perl)   │
-│    web/       ← this repo (Node.js)         │
-│    sandboxes/ ← user data                   │
-└──────────────┬──────────────────────────────┘
+┌─────────────────────────────────────────────────────┐
+│  Host                                               │
+│    engine/    ← Chorus Engine repo (Perl)           │
+│    web/       ← this repo (Node.js)                 │
+│    sandboxes/ ← user data                           │
+└──────────────┬──────────────────────────────────────┘
                │  volumes
-    ┌──────────▼──────────────────────────────┐
-    │  Docker Compose                         │
-    │                                         │
-    │  ┌─────────────┐   ┌─────────────────┐ │
-    │  │ eca-server  │   │    chorus       │ │
-    │  │ (ECA, :7777)│◄──│ (Node.js, :3000)│ │
-    │  │ GraalVM     │   │ + Perl/Python/  │ │
-    │  │ headless    │   │   LibreOffice   │ │
-    │  └─────────────┘   └─────────────────┘ │
-    └─────────────────────────────────────────┘
+    ┌──────────▼──────────────────────────────────────┐
+    │  Docker Compose                                 │
+    │                                                 │
+    │  ┌─────────────┐   ┌─────────────────┐         │
+    │  │ eca-server  │   │    chorus       │         │
+    │  │ (ECA, :7777)│◄──│ (Node.js, :3000)│         │
+    │  │ GraalVM     │   │ + Perl/Python/  │         │
+    │  │ headless    │   │   LibreOffice   │         │
+    │  └─────────────┘   └────────┬────────┘         │
+    │                             │                   │
+    │                   ┌─────────▼────────┐         │
+    │                   │   chorus-mcp     │         │
+    │                   │ (Node.js, :3002) │         │
+    │                   │ MCP sandbox/KB   │         │
+    │                   │ tools (read/     │         │
+    │                   │ write metadata)  │         │
+    │                   └──────────────────┘         │
+    └─────────────────────────────────────────────────┘
 ```
 
 **`eca-server`**: headless ECA agent (GraalVM binary). Loads skills from
@@ -79,6 +87,11 @@ open http://localhost:3000
 **`chorus`**: Node.js server (Express). Exposes the web interface on port 3000.
 On startup, automatically installs `Chorus::*` Perl modules and npm dependencies
 from the mounted volumes.
+
+**`chorus-mcp`**: MCP (Model Context Protocol) server on port 3002. Exposes
+structured sandbox and KB data as tools (sandbox index, coverage reports, run
+reports, rule content, thesaurus stats, metadata write operations). Consumed by
+`chorus` via `/api/mcp/:tool` and directly by `eca-server` for skill operations.
 
 ---
 
@@ -161,6 +174,7 @@ docker compose down
 # View logs
 docker compose logs -f chorus
 docker compose logs -f eca-server
+docker compose logs -f chorus-mcp
 
 # Rebuild after Dockerfile changes
 docker compose up --build -d
@@ -220,6 +234,22 @@ depending on the active network context.
 
 > If you forked `docker-compose.yml` and added `dns:` manually,
 > remove that directive to restore VPN compatibility.
+
+---
+
+### `chorus-mcp` not reachable (MCP tools return errors)
+
+```bash
+# Check the container is running
+docker compose ps chorus-mcp
+# View logs
+docker compose logs chorus-mcp
+# Verify SANDBOXES is accessible from the container
+docker compose exec chorus-mcp ls /chorus/engine/sandboxes
+```
+
+The MCP server runs on port 3002 (exposed to the host). `chorus` connects to it
+via `MCP_HOST=chorus-mcp` / `MCP_PORT=3002` on the internal Compose network.
 
 ---
 

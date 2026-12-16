@@ -16,7 +16,7 @@
 
 ---
 
-## Installation (4 steps)
+## Installation (5 steps)
 
 ```bash
 # 1. Create your Chorus directory
@@ -79,6 +79,7 @@ docker compose up -d                # start
 docker compose down                 # stop
 docker compose logs -f chorus       # webapp logs
 docker compose logs -f eca-server   # ECA agent logs
+docker compose logs -f chorus-mcp   # MCP server logs
 docker compose up --build -d        # rebuild after Dockerfile changes
 ```
 
@@ -97,6 +98,14 @@ docker compose up --build -d        # rebuild after Dockerfile changes
 defines `CHORUS_ENGINE_HOME` and `CHORUS_WEB_HOME` to link them.
 Both repos are mounted as Docker volumes: local changes are
 immediately visible without rebuilding.
+
+Three containers are started by `docker compose up`:
+
+| Container | Port | Role |
+|---|---|---|
+| `chorus` | 3000 | Node.js webapp (browser UI) |
+| `eca-server` | internal | ECA headless AI agent |
+| `chorus-mcp` | 3002 | MCP server (sandbox/KB tools) |
 
 ---
 
