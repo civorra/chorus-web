@@ -1,5 +1,6 @@
 #+TITLE: Chorus Web — Pitfalls
 #+DATE: 2026-11-20
+#+LAST_COMMIT: 83471c5 — 2026-12-17 (WEB-066 headless default — last pitfall analysis)
 #+AUTHOR: ECA KB
 #+DESCRIPTION: Known pitfalls, confirmed bugs, and non-obvious invariants in chorus-web. Read before any modification.
 

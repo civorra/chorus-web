@@ -9,7 +9,28 @@ Avec `--all` : exécute les tests ticket **puis** la suite de régression géné
 
 ---
 
-## Phase 0 — Lecture du ticket et parsing du plan de tests
+## Phase 0 — Lecture KB + ticket
+
+### 0.0 — Lecture KB webapp (prérequis obligatoire)
+
+Avant toute génération de tests, lire les fichiers KB webapp pertinents pour le ticket :
+
+| Domaine du ticket | Fichiers KB à lire |
+|---|---|
+| Module `ui/*.js` | `agent/kb/components.org` (section du module) · `agent/kb/pitfalls.org` |
+| `server/routes/*.js` ou `server/services/` | `agent/kb/components.org` (section backend) · `agent/kb/pitfalls.org` |
+| `mcp/tools/*.js` | `agent/kb/components.org` (section MCP) · `agent/kb/architecture.org` |
+| Cross-layer ou impact multiple | `agent/kb/components.org` · `agent/kb/pitfalls.org` · `agent/kb/architecture.org` |
+
+```
+eca__read_file agent/kb/components.org  # → section pertinente
+eca__read_file agent/kb/pitfalls.org    # toujours
+```
+
+> Vérifier `#+LAST_COMMIT:` en tête de chaque KB lue et comparer avec
+> `git log --oneline <fichier-source> -3` pour détecter un éventuel drift.
+
+---
 
 ### 0.1 — Lecture du ticket
 

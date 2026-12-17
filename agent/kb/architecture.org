@@ -1,5 +1,6 @@
 #+TITLE: Chorus Web — Architecture
 #+DATE: 2026-11-20
+#+LAST_COMMIT: 83471c5 — 2026-12-17 (WEB-066 headless default — last significant structural change)
 #+AUTHOR: ECA KB
 #+DESCRIPTION: Global architecture of chorus-web: stack, module layout, data flows, ECA integration, Perl bridge, auth, Docker.
 

@@ -23,13 +23,48 @@
 - `agent/kb/` — **must be committed**: ECA KB on chorus-web internals
 - Never run `git add agent/` as a bulk command — always stage explicitly.
 
-## KB webapp ↔ source sync
+## KB webapp — triggers de lecture formels
 
-Whenever a JS source file is significantly modified, update the relevant
-`agent/kb/` file in the same session:
-- `pitfalls.org` — if a new pitfall is discovered or an existing one is fixed
-- `components.org` — if module behaviour or routing logic changes
-- `architecture.org` — if the overall data flow or layer structure changes
+> **Avant tout travail sur un fichier JS**, identifier le domaine ci-dessous et lire
+> les fichiers KB indiqués. Ces triggers sont obligatoires — pas d'exception.
+
+| Contexte | Fichiers KB à lire en priorité |
+|---|---|
+| Ticket WEB-NNN touchant un module `ui/*.js` | `agent/kb/components.org` (section du module) · `agent/kb/pitfalls.org` |
+| Ticket WEB-NNN touchant `server/routes/*.js` ou `server/services/` | `agent/kb/components.org` (section backend) · `agent/kb/pitfalls.org` |
+| Ticket WEB-NNN touchant `mcp/tools/*.js` | `agent/kb/components.org` (section MCP) · `agent/kb/architecture.org` |
+| Ticket WEB-NNN touchant `auth.js` ou `eca-client.js` | `agent/kb/architecture.org` · `agent/kb/pitfalls.org` |
+| Toute analyse cross-layer (ECA ↔ webapp) | `agent/kb/architecture.org` · `agent/kb/components.org` · `agent/kb/pitfalls.org` |
+
+## KB webapp ↔ source sync — update matrix
+
+Mettre à jour les fichiers KB dans la **même session** que le changement qui les périme.
+
+| Événement | Fichier(s) KB à mettre à jour |
+|---|---|
+| Module `ui/*.js` : comportement ou API interne modifié | `components.org` (section du module) |
+| `server/routes/*.js` ou `server/services/` : routing ou logique métier changée | `components.org` (section backend) |
+| `mcp/tools/*.js` : nouveau tool ou signature modifiée | `components.org` (section MCP) |
+| Nouveau pitfall découvert ou bug corrigé dans un module JS | `pitfalls.org` |
+| Flux de données global modifié (SSE, auth, Perl bridge) | `architecture.org` |
+| Nouvelle intégration ECA ou changement de protocole SSE | `architecture.org` · `components.org` |
+
+Après chaque mise à jour KB, actualiser `#+LAST_COMMIT:` en tête du fichier KB avec
+le SHA du dernier commit JS analysé :
+
+```bash
+# Vérifier le drift KB ↔ sources depuis le dernier commit analysé
+git log --oneline ui/<module>.js -5
+# Comparer avec #+LAST_COMMIT: dans le fichier KB cible
+# → s'il y a des commits JS postérieurs au LAST_COMMIT, relire le module + mettre à jour la KB
+```
+
+**Convention `#+LAST_COMMIT:`** — présente en en-tête des 3 fichiers KB webapp :
+```
+#+LAST_COMMIT: <sha7> — <YYYY-MM-DD> (<description courte du dernier changement analysé>)
+```
+Mettre à jour ce champ via `eca__edit_file` à chaque modification KB, avec le SHA du
+dernier commit JS analysé (`git rev-parse --short HEAD`).
 
 ## Module map — guide ECA (S-006)
 

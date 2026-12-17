@@ -1,5 +1,6 @@
 #+TITLE: Chorus Web — Components
 #+DATE: 2026-11-20
+#+LAST_COMMIT: 83471c5 — 2026-12-17 (WEB-066 headless default — ui/ last touched)
 #+AUTHOR: ECA KB
 #+DESCRIPTION: Detailed description of every JS module in chorus-web: routes, chorus/ package, helpers, auth, eca-client, prompts.
 
