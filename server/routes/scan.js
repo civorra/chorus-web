@@ -206,6 +206,8 @@ router.get('/sandboxes/:sbId/feed-status', (req, res) => {
       // same checkpoint file, for the scan cache and the live polling route).
       newRulesThisPass:        d.new_rules_this_pass          || 0,
       suggestedNextFile:       d.suggested_next_file          || null,
+      deferredC:               d.deferred_c                   || 0,
+      deferredS:               d.deferred_s                   || 0,
       deferredUnchangedPasses: d.deferred_unchanged_passes    || 0,
       unresolvedDeferredNotes: d.unresolved_deferred_notes    || [],
       lastUpdate:  d.last_update                      || null,
