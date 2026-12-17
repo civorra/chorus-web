@@ -493,7 +493,21 @@ router.get('/sandboxes/:sbId/corpus/sources', (req, res) => {
     // Rapport d'impact existant ? (produit par chorus-corpus-add --dry-run)
     const hasImpactReport = fs.existsSync(path.join(sbPath, 'corpus-add-report.md'));
 
-    res.json({ ok: true, sources, wipPresent, kbModeled, corpusAddBranches, hasImpactReport });
+    // ENG-076 P2/P3 — flags scoping + directives pour les boutons corpus
+    const hasScoping = fs.existsSync(path.join(sbPath, 'SCOPING.md'));
+    let scopingConfirmed = false;
+    if (hasScoping) {
+      try {
+        const scopingContent = fs.readFileSync(path.join(sbPath, 'SCOPING.md'), 'utf8');
+        scopingConfirmed = /^#?\s*CONFIRMED/m.test(scopingContent) ||
+                           /status:\s*CONFIRMED/i.test(scopingContent) ||
+                           /^## Status\s*\n\s*CONFIRMED/m.test(scopingContent);
+      } catch {}
+    }
+    const hasCorpusDirectives = fs.existsSync(path.join(sbPath, 'CORPUS-DIRECTIVES.md'));
+
+    res.json({ ok: true, sources, wipPresent, kbModeled, corpusAddBranches, hasImpactReport,
+               hasScoping, scopingConfirmed, hasCorpusDirectives });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

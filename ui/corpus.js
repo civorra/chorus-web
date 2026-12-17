@@ -83,15 +83,19 @@ async function renderSbcSources(sbId) {
   // WEB-008: lire les flags directement depuis l'API REST (source de vérité fraîche)
   let sources = [], wipPresent = false, kbModeled = false;
   let corpusAddBranches = [], hasImpactReport = false;
+  let hasScoping = false, scopingConfirmed = false, hasCorpusDirectives = false;
   try {
     const r = await fetch(`${API}/api/sandboxes/${sbId}/corpus/sources`);
     if (r.ok) {
       const d = await r.json();
-      sources          = d.sources          || [];
-      wipPresent       = d.wipPresent        || false;
-      kbModeled        = d.kbModeled         || false;
-      corpusAddBranches= d.corpusAddBranches || [];
-      hasImpactReport  = d.hasImpactReport   || false;
+      sources             = d.sources             || [];
+      wipPresent          = d.wipPresent           || false;
+      kbModeled           = d.kbModeled            || false;
+      corpusAddBranches   = d.corpusAddBranches    || [];
+      hasImpactReport     = d.hasImpactReport      || false;
+      hasScoping          = d.hasScoping           || false;
+      scopingConfirmed    = d.scopingConfirmed      || false;
+      hasCorpusDirectives = d.hasCorpusDirectives  || false;
     }
   } catch {}
 
@@ -230,6 +234,26 @@ async function renderSbcSources(sbId) {
           onclick="sbcLaunchFeedInit('${sbId}')">🚀 Initialiser la KB (chorus-feed)</button>
       </div>`);
   }
+
+  // ENG-076 P2 — Re-générer le split (SCOPING.md CONFIRMED + !kbModeled)
+  if (scopingConfirmed && !kbModeled) {
+    listEl.insertAdjacentHTML('beforeend', `
+      <div style="margin-top:8px">
+        <button class="btn btn-ghost btn-sm" data-action="scoping-split"
+          title="Lance chorus-corpus-scoping --split pour (re)générer les fichiers corpus par agent"
+          onclick="sbcLaunchScopingSplit('${sbId}')">🔀 Re-générer le split</button>
+      </div>`);
+  }
+
+  // ENG-076 P3 — Directives corpus (SCOPING.md CONFIRMED + !hasCorpusDirectives)
+  if (scopingConfirmed && !hasCorpusDirectives) {
+    listEl.insertAdjacentHTML('beforeend', `
+      <div style="margin-top:8px">
+        <button class="btn btn-ghost btn-sm" data-action="corpus-directives"
+          title="Lance chorus-corpus-directives pour initialiser CORPUS-DIRECTIVES.md"
+          onclick="sbcLaunchCorpusDirectives('${sbId}')">📋 Directives corpus</button>
+      </div>`);
+  }
 }
 
 async function sbcSourceAdd(evt) {
@@ -341,6 +365,18 @@ function sbcSourceAnalyze(sbId, filename) {
 function sbcLaunchFeedInit(sbId) {
   // WEB-038 fix: same fix
   const cmd = `chorus-feed ${sbId} corpus/`;
+  openLevelTerminal('sandbox', { sbId }, cmd);
+}
+
+// ENG-076 P2 — Re-générer le split corpus par agent (chorus-corpus-scoping --split)
+function sbcLaunchScopingSplit(sbId) {
+  const cmd = `chorus-corpus-scoping ${sbId} --split`;
+  openLevelTerminal('sandbox', { sbId }, cmd);
+}
+
+// ENG-076 P3 — Initialiser les directives corpus (chorus-corpus-directives)
+function sbcLaunchCorpusDirectives(sbId) {
+  const cmd = `chorus-corpus-directives ${sbId}`;
   openLevelTerminal('sandbox', { sbId }, cmd);
 }
 
