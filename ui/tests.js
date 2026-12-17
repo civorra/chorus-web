@@ -672,20 +672,20 @@ function renderKbConvergenceWorkflow(testing, strengthenReport, sbId, kbModeled,
   // Visible quand kbModeled=true (guard en entrée de fonction) ET ≥1 agent.
   const auditRunning = !!(_activeTerminalsCache || [])
     .find(t => t.sbId === sbId && t.kind === 'audit-rules');
-  const _auditBtn = (fix, label) => auditRunning
-    ? `<button class="btn btn-ghost btn-sm" style="font-size:11px;opacity:.45" disabled
-         title="chorus-audit-rules en cours">⏳ En cours…</button>`
-    : `<button class="btn btn-ghost btn-sm" style="font-size:11px"
-         data-action="audit-rules${fix ? '-fix' : ''}"
-         onclick="runAuditRules(${fix})">${label}</button>`;
+  const _auditDisabledBtn = `<button class="btn btn-ghost btn-sm" style="font-size:11px;opacity:.45" disabled
+       title="chorus-audit-rules en cours">⏳ En cours…</button>`;
   const auditSection = `
     <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:6px;background:var(--bg-secondary);font-size:12px;border-left:3px solid var(--text-muted)">
       <span style="min-width:90px;white-space:nowrap;font-weight:600;color:var(--text-muted)">Gate pré-check</span>
       <code style="font-size:10px;color:var(--text-muted);white-space:nowrap">chorus-audit-rules</code>
       <span style="flex:1;color:var(--text-muted)">Audit sémantique YAML — obligatoire avant chorus-check (ENG-057)</span>
       <span style="display:flex;gap:6px">
-        ${_auditBtn(false, '🔍 Audit règles')}
-        ${_auditBtn(true,  '🔧 Corriger (--fix)')}
+        ${auditRunning ? _auditDisabledBtn : `<button class="btn btn-ghost btn-sm" style="font-size:11px"
+            data-action="audit-rules"
+            onclick="runAuditRules(false)">🔍 Audit règles</button>`}
+        ${auditRunning ? _auditDisabledBtn : `<button class="btn btn-ghost btn-sm" style="font-size:11px"
+            data-action="audit-rules-fix"
+            onclick="runAuditRules(true)">🔧 Corriger (--fix)</button>`}
       </span>
     </div>`;
 
