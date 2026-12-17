@@ -19,7 +19,7 @@
  * Options :
  *   --scenario <id>   n'exécuter qu'un scénario : W1, W2 ou W3
  *   --sandbox <id>    sandbox cible (défaut: 03-contruction-bois-HABITATION)
- *   --headless        lancer Playwright en headless (défaut: visible)
+ *   --headless        lancer Playwright en headed (défaut: headless)
  *   --out <file>      chemin du rapport Markdown (défaut: auto-nommé)
  *
  * Prérequis :

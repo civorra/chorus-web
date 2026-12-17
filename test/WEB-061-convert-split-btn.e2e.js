@@ -1,6 +1,6 @@
 'use strict';
 // test/WEB-061-convert-split-btn.e2e.js — Tests E2E WEB-061
-// Usage : node test/WEB-061-convert-split-btn.e2e.js [--headless]
+// Usage : node test/WEB-061-convert-split-btn.e2e.js [--headed]
 // Prérequis : webapp Chorus accessible sur http://localhost:3000
 //
 // Stratégie : données simulées via page.route() (interception fetch côté navigateur).
@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 const assert       = require('assert');
 
 const BRAVE    = '/snap/brave/current/opt/brave.com/brave/brave';
-const HEADLESS = process.argv.includes('--headless');
+const HEADLESS = !process.argv.includes('--headed');
 const WEBAPP   = process.env.WEBAPP_URL || 'http://localhost:3000';
 
 // ── Payloads simulés ──────────────────────────────────────────────────────

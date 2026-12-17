@@ -1,6 +1,6 @@
 'use strict';
 // test/WEB-044-vendor-deps.e2e.js — Tests E2E Playwright WEB-044
-// Usage : node test/WEB-044-vendor-deps.e2e.js [--headless]
+// Usage : node test/WEB-044-vendor-deps.e2e.js [--headed]
 //
 // Tests :
 //   T05 — 0 requête vers fonts.googleapis.com ou cdn.jsdelivr.net
@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 const assert       = require('assert');
 
 const BRAVE    = '/snap/brave/current/opt/brave.com/brave/brave';
-const HEADLESS = process.argv.includes('--headless');
+const HEADLESS = !process.argv.includes('--headed');
 const WEBAPP   = process.env.WEBAPP_URL || 'http://localhost:3000';
 
 let passed = 0, failed = 0;
