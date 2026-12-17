@@ -187,6 +187,70 @@ function launchConfirmFeedWithHigherMaxPasses(currentMaxPasses, nextAction) {
   launchConfirmFeed(n, nextAction);
 }
 
+// ─── STOPPED_MAX_PASSES — Cas A/B/C/D (ENG-078) ──────────────────────────
+// Détermine le cas applicable à partir du checkpoint feedStatus.
+// Priorité : A (deferred_c>0) → B (new_rules>0) → D (unchanged≥3) → C (résiduel).
+function feedStoppedCase(feedStatus) {
+  if ((feedStatus.deferredC || 0) > 0)             return 'A';
+  if ((feedStatus.newRulesThisPass || 0) > 0)      return 'B';
+  if ((feedStatus.deferredUnchangedPasses || 0) >= 3) return 'D';
+  return 'C';
+}
+
+// Génère le texte de diagnostic pour l'infobulle (data-feed-diagnostic).
+function feedStoppedDiagnosticTitle(feedStatus) {
+  const cas   = feedStoppedCase(feedStatus);
+  const passes = `${feedStatus.passesDone}/${feedStatus.maxPasses} passes`;
+  const dc   = feedStatus.deferredC || 0;
+  const nrtp = feedStatus.newRulesThisPass || 0;
+  const dup  = feedStatus.deferredUnchangedPasses || 0;
+  const notes = feedStatus.unresolvedDeferredNotes || [];
+  switch (cas) {
+    case 'A': {
+      const details = notes.length > 0
+        ? ` · ${notes.slice(0, 2).map(x => `${x.item} (${x.reason})`).join(', ')}`
+        : '';
+      return `[Cas A] Dépendances inter-agents non résolues (deferred_c=${dc})${details} — ${passes} · Enrichissement ciblé recommandé`;
+    }
+    case 'B':
+      return `[Cas B] Génération encore active (${nrtp} règle(s) ajoutée(s)) — budget épuisé · ${passes} · relancer avec +4 passes`;
+    case 'D':
+      return `[Cas D] Stagnation confirmée (${dup} passes sans progrès) — SP1 sera atteint à la prochaine passe · ${passes} · relancer avec +1 passe`;
+    default:
+      return `[Cas C] Passe de confirmation manquante — ${passes} · relancer avec +1 passe`;
+  }
+}
+
+// Cas A : ouvre terminal avec chorus-feed --enrich <agent-bloquant>
+function launchCasAFeedEnrich(feedStatus) {
+  if (!currentSandbox) return;
+  const sbId = currentSandbox.id;
+  const notes = feedStatus.unresolvedDeferredNotes || [];
+  // item = section/corpus file référencée par le Deferred-C bloquant
+  const targetFile = notes.length > 0 ? notes[0].item : null;
+  const details    = notes.length > 0
+    ? notes.map(x => `  - ${x.item} (${x.reason})`).join('\n')
+    : '  (non déterminé automatiquement)';
+  const cmd =
+    (targetFile
+      ? `Lance : chorus-feed ${sbId} ${targetFile} --enrich\n\n`
+      : `Lance : chorus-feed ${sbId} --unattended\n\n`) +
+    `Contexte : stopped_max_passes Cas A — dépendances inter-agents non résolues.\n` +
+    `Deferred-C bloquants (${feedStatus.deferredC || '?'}) :\n${details}\n` +
+    (feedStatus.nextAction ? `\nContexte session précédente :\n"${feedStatus.nextAction}"` : '');
+  openLevelTerminal('sandbox', { sbId, kind: 'pipeline-feed' }, cmd);
+  updateConfirmFeedBtn({ status: 'running', passesDone: 0, maxPasses: 0, coveragePct: 0, pendingA: 0, pendingB: 0 }, true);
+  startFeedStatusPolling(sbId, { status: 'running' });
+}
+
+// Cas B/C/D : relance --unattended avec max-passes auto-incrémenté (+4 pour B, +1 pour C/D)
+function launchCasBCDContinue(feedStatus) {
+  const cas     = feedStoppedCase(feedStatus);
+  const current = Number(feedStatus.maxPasses) || 0;
+  const incr    = cas === 'B' ? 4 : 1;
+  launchConfirmFeed(current + incr, feedStatus.nextAction);
+}
+
 // ─── PIPELINE FEED BUTTON ─────────────────────────────────────────────────
 // Visible uniquement AVANT la confirmation de SCOPING.md (étape 1/2).
 // Dès que hasScoping = true, ce bouton disparaît au profit de "Confirmer → Feed".
@@ -407,14 +471,23 @@ function updateConfirmFeedBtn(feedStatus, hasScoping) {
       break;
 
     case 'stopped_max_passes': {
-      const badges = feedStatusBadges(feedStatus);
+      // ENG-078 : badge distinct + diagnostic Cas A/B/C/D + bouton contextuel
+      const casType    = feedStoppedCase(feedStatus);
+      const diagnostic = feedStoppedDiagnosticTitle(feedStatus);
       btn.disabled    = false;
-      btn.textContent = `⚠️ Max passes${badges.labelSuffix}`;
+      btn.classList.add('feed-badge-blocked');
+      btn.dataset.feedDiagnostic = diagnostic;
       btn.style.color       = 'var(--warn,#FF9F0A)';
       btn.style.borderColor = 'var(--warn,#FF9F0A)';
       btn.style.opacity     = '1';
-      btn.title   = `${feedStatus.passesDone}/${feedStatus.maxPasses} passes — plafond atteint sans convergence${badges.titleSuffix} · cliquer pour fixer un nouveau --max-passes`;
-      btn.onclick = () => launchConfirmFeedWithHigherMaxPasses(feedStatus.maxPasses, feedStatus.nextAction);
+      btn.title = diagnostic;
+      if (casType === 'A') {
+        btn.textContent = '⚠️ Feed bloqué · Enrichissement ciblé →';
+        btn.onclick = () => launchCasAFeedEnrich(feedStatus);
+      } else {
+        btn.textContent = '⚠️ Feed bloqué · Continuer →';
+        btn.onclick = () => launchCasBCDContinue(feedStatus);
+      }
       break;
     }
 

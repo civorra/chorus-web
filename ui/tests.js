@@ -434,6 +434,28 @@ function toggleFixHistoryPanel(header) {
     openLevelTerminal('sandbox', { sbId: sb.id, kind: 'check-all' }, cmd);
   }
 
+// ─── CHORUS-AUDIT-RULES LAUNCHER (ENG-076 P1 / ENG-057) ─────────────────
+// Déclenché depuis les boutons 🔍 Audit règles / 🔧 Corriger (--fix) du
+// panneau Pipeline/Tests. Gate obligatoire pre-chorus-check (ENG-057).
+function runAuditRules(fix = false) {
+  if (!currentSandbox) return;
+  const sb = currentSandbox;
+  const already = (_activeTerminalsCache || [])
+    .find(t => t.sbId === sb.id && t.kind === 'audit-rules');
+  if (already) {
+    showNotification({
+      type: 'warning',
+      message: `chorus-audit-rules déjà en cours sur ce sandbox (depuis ${Math.round((already.elapsedMs || 0) / 60000)} min).`,
+      detail: 'Attendez sa fin avant de relancer.',
+    });
+    return;
+  }
+  const cmd = fix
+    ? `chorus-audit-rules ${sb.id} --fix`
+    : `chorus-audit-rules ${sb.id}`;
+  openLevelTerminal('sandbox', { sbId: sb.id, kind: 'audit-rules' }, cmd);
+}
+
 // ─── CHORUS-FIX LAUNCHER ──────────────────────────────────────────────────
 async function confirmRunChorusFix(mode) {
   if (!currentSandbox) return;
@@ -646,6 +668,27 @@ function renderKbConvergenceWorkflow(testing, strengthenReport, sbId, kbModeled,
     </div>`;
   }
 
+  // ── Gate pré-check : chorus-audit-rules (ENG-057 / ENG-076 P1) ──────────
+  // Visible quand kbModeled=true (guard en entrée de fonction) ET ≥1 agent.
+  const auditRunning = !!(_activeTerminalsCache || [])
+    .find(t => t.sbId === sbId && t.kind === 'audit-rules');
+  const _auditDisabledBtn = `<button class="btn btn-ghost btn-sm" style="font-size:11px;opacity:.45" disabled
+       title="chorus-audit-rules en cours">⏳ En cours…</button>`;
+  const auditSection = `
+    <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:6px;background:var(--bg-secondary);font-size:12px;border-left:3px solid var(--text-muted)">
+      <span style="min-width:90px;white-space:nowrap;font-weight:600;color:var(--text-muted)">Gate pré-check</span>
+      <code style="font-size:10px;color:var(--text-muted);white-space:nowrap">chorus-audit-rules</code>
+      <span style="flex:1;color:var(--text-muted)">Audit sémantique YAML — obligatoire avant chorus-check (ENG-057)</span>
+      <span style="display:flex;gap:6px">
+        ${auditRunning ? _auditDisabledBtn : `<button class="btn btn-ghost btn-sm" style="font-size:11px"
+            data-action="audit-rules"
+            onclick="runAuditRules(false)">🔍 Audit règles</button>`}
+        ${auditRunning ? _auditDisabledBtn : `<button class="btn btn-ghost btn-sm" style="font-size:11px"
+            data-action="audit-rules-fix"
+            onclick="runAuditRules(true)">🔧 Corriger (--fix)</button>`}
+      </span>
+    </div>`;
+
   const stepRow = (n, icon, label, cmd, badge, action, detail='') => `
     <div style="display:flex;align-items:flex-start;gap:10px;padding:8px 12px;border-radius:6px;background:var(--bg-secondary);font-size:12px">
       <span style="color:var(--text-muted);font-weight:700;min-width:16px;padding-top:1px">${n}</span>
@@ -657,6 +700,7 @@ function renderKbConvergenceWorkflow(testing, strengthenReport, sbId, kbModeled,
 
   return `<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px">
     <div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px">Boucle de convergence KB</div>
+    ${auditSection}
     ${stepRow('①','▶','Vérifier',    'chorus-check --all', step1Badge, step1Action)}
     ${stepRow('②','🔍','Diagnostiquer','chorus-strengthen',  step2Badge, step2Action, step2Detail)}
     ${stepRow('③','🔧','Corriger KB', 'chorus-fix',          step3Badge, step3Action)}
