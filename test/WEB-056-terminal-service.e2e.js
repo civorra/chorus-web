@@ -1,13 +1,13 @@
 'use strict';
 // test/WEB-056-terminal-service.e2e.js — Tests E2E WEB-056
-// Usage : node test/WEB-056-terminal-service.e2e.js [--headless]
+// Usage : node test/WEB-056-terminal-service.e2e.js [--headed]
 // Vérifie : terminal SSE fonctionnel après extraction service + stop session
 
 const { chromium } = require('playwright');
 const assert       = require('assert');
 
 const BRAVE    = '/snap/brave/current/opt/brave.com/brave/brave';
-const HEADLESS = process.argv.includes('--headless');
+const HEADLESS = !process.argv.includes('--headed');
 const WEBAPP   = process.env.WEBAPP_URL || 'http://localhost:3000';
 
 let passed = 0, failed = 0, skipped = 0;

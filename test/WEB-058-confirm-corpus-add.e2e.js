@@ -1,13 +1,13 @@
 'use strict';
 // test/WEB-058-confirm-corpus-add.e2e.js — Tests E2E Playwright WEB-058
-// Usage : node test/WEB-058-confirm-corpus-add.e2e.js [--headless]
+// Usage : node test/WEB-058-confirm-corpus-add.e2e.js [--headed]
 // Vérifie : sbcRollback + sbcMerge ouvrent un <dialog> composant, pas un confirm() natif
 // Prérequis : webapp Chorus accessible sur http://localhost:3000
 const { chromium } = require('playwright');
 const assert       = require('assert');
 
 const BRAVE    = '/snap/brave/current/opt/brave.com/brave/brave';
-const HEADLESS = process.argv.includes('--headless');
+const HEADLESS = !process.argv.includes('--headed');
 const WEBAPP   = process.env.WEBAPP_URL || 'http://localhost:3000';
 
 let passed = 0, failed = 0, skipped = 0;

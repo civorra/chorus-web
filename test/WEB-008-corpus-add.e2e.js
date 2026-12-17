@@ -1,13 +1,13 @@
 'use strict';
 // test/WEB-008-corpus-add.e2e.js — Tests E2E Playwright WEB-008
-// Usage : node test/WEB-008-corpus-add.e2e.js [--headless]
+// Usage : node test/WEB-008-corpus-add.e2e.js [--headed]
 // Prérequis : webapp Chorus accessible sur http://localhost:3000
 //             Sandbox test avec corpus/sources/ peuplé recommandé
 const { chromium } = require('playwright');
 const assert       = require('assert');
 
 const BRAVE    = '/snap/brave/current/opt/brave.com/brave/brave';
-const HEADLESS = process.argv.includes('--headless');
+const HEADLESS = !process.argv.includes('--headed');
 const WEBAPP   = process.env.WEBAPP_URL || 'http://localhost:3000';
 const SANDBOX  = process.env.TEST_SANDBOX || '03';   // sandbox cible pour les tests
 

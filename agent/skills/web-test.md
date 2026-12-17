@@ -1,6 +1,6 @@
 # Skill : web-test
 
-**Trigger :** `web-test WEB-NNN [--unit|--e2e|--all] [--headless] [--run-only]`
+**Trigger :** `web-test WEB-NNN [--unit|--e2e|--all] [--headed] [--run-only]`
 **Trigger :** `web-test --regression` — lance uniquement la suite de régression générique
 **Agent :** `code`
 **Usage :** gate d'acceptance finale avant `DONE` sur tout ticket WEB.
@@ -124,7 +124,7 @@ run().catch(err => { console.error('❌ Erreur fatale :', err.message); process.
 
 ```javascript
 const BRAVE = '/snap/brave/current/opt/brave.com/brave/brave';
-const HEADLESS = process.argv.includes('--headless');
+const HEADLESS = !process.argv.includes('--headed');
 const WEBAPP   = process.env.WEBAPP_URL || 'http://localhost:3000';
 
 const browser = await chromium.launch({
@@ -188,13 +188,13 @@ assert.ok(mcpCall, 'chorus_scan_all non appelé');
 ```javascript
 'use strict';
 // test/WEB-NNN-<slug>.e2e.js — Tests E2E Playwright WEB-NNN
-// Usage : node test/WEB-NNN-<slug>.e2e.js [--headless]
+// Usage : node test/WEB-NNN-<slug>.e2e.js [--headed]
 // Prérequis : webapp Chorus accessible sur http://localhost:3000
 const { chromium } = require('playwright');
 const assert       = require('assert');
 
 const BRAVE    = '/snap/brave/current/opt/brave.com/brave/brave';
-const HEADLESS = process.argv.includes('--headless');
+const HEADLESS = !process.argv.includes('--headed');
 const WEBAPP   = process.env.WEBAPP_URL || 'http://localhost:3000';
 
 let passed = 0, failed = 0;
@@ -235,7 +235,7 @@ run().catch(err => { console.error('❌ Erreur fatale :', err.message); process.
 node test/WEB-NNN-<slug>.unit.js
 
 # E2E seul (webapp doit tourner)
-node test/WEB-NNN-<slug>.e2e.js [--headless]
+node test/WEB-NNN-<slug>.e2e.js [--headed]
 
 # Les deux
 node test/WEB-NNN-<slug>.unit.js && node test/WEB-NNN-<slug>.e2e.js

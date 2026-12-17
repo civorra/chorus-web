@@ -12,7 +12,7 @@
  *   --sandbox <id>      sandbox cible (défaut: 03-contruction-bois-HABITATION)
  *   --mcp-only          n'exécuter qu'avec MCP activé
  *   --no-mcp-only       n'exécuter qu'avec MCP désactivé
- *   --headless          lancer Playwright en headless (défaut: visible)
+ *   --headless          lancer Playwright en headed (défaut: headless)
  *   --scenario <id>     n'exécuter qu'un scénario (S1/S2/S3/S4)
  *   --out <file>        chemin du rapport Markdown (défaut: auto-nommé)
  *
