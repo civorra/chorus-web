@@ -184,7 +184,13 @@ services:
     # Requis pour : playwright__browser_navigate("file:///chorus/engine/sandboxes/...")
     # (futur chorus-pdf --eca-vision : images extraites dans corpus/img/).
     volumes:
-      - ${CHORUS_HOME}:/chorus   # accès file:// aux images extraites par chorus-pdf
+      # Montage minimal — principe de moindre privilège.
+      # playwright-mcp n'a besoin QUE des images extraites par chorus-pdf,
+      # déposées dans <sandbox>/corpus/img/<slug>/.
+      # Lecture seule (:ro) — playwright-mcp ne doit rien écrire.
+      # Le chemin /chorus/engine/sandboxes doit être identique à celui
+      # que la session ECA passe dans file:///chorus/engine/sandboxes/...
+      - ${SANDBOXES:-${CHORUS_HOME}/engine/sandboxes}:/chorus/engine/sandboxes:ro
     ports:
       - "3004:3004"              # exposé hôte pour tests unitaires (T05)
     restart: unless-stopped
