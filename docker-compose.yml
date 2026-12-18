@@ -167,6 +167,26 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       - eca-server
+      - playwright-mcp
+    restart: unless-stopped
+
+  playwright-mcp:
+    image: mcr.microsoft.com/playwright:v1.65.2-noble
+    command: >
+      sh -c "npm install -g @playwright/mcp --silent 2>/dev/null &&
+             npx @playwright/mcp
+               --port 3004
+               --host 0.0.0.0
+               --headless
+               --allow-unrestricted-file-access"
+    # ⛔ --allow-unrestricted-file-access OBLIGATOIRE :
+    # par défaut @playwright/mcp bloque tous les accès file://.
+    # Requis pour : playwright__browser_navigate("file:///chorus/engine/sandboxes/...")
+    # (futur chorus-pdf --eca-vision : images extraites dans corpus/img/).
+    volumes:
+      - ${CHORUS_HOME}:/chorus   # accès file:// aux images extraites par chorus-pdf
+    ports:
+      - "3004:3004"              # exposé hôte pour tests unitaires (T05)
     restart: unless-stopped
 
   chorus-mcp:
