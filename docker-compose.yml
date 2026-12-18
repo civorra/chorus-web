@@ -172,13 +172,16 @@ services:
 
   playwright-mcp:
     image: mcr.microsoft.com/playwright:v1.65.2-noble
-    command: >
-      sh -c "npm install -g @playwright/mcp --silent 2>/dev/null &&
-             npx @playwright/mcp
-               --port 3004
-               --host 0.0.0.0
-               --headless
-               --allow-unrestricted-file-access"
+    command:
+      - sh
+      - -c
+      - >-
+        npm install -g @playwright/mcp --silent 2>/dev/null &&
+        npx @playwright/mcp
+        --port 3004
+        --host 0.0.0.0
+        --headless
+        --allow-unrestricted-file-access
     # ⛔ --allow-unrestricted-file-access OBLIGATOIRE :
     # par défaut @playwright/mcp bloque tous les accès file://.
     # Requis pour : playwright__browser_navigate("file:///chorus/engine/sandboxes/...")
@@ -190,7 +193,7 @@ services:
       # Lecture seule (:ro) — playwright-mcp ne doit rien écrire.
       # Le chemin /chorus/engine/sandboxes doit être identique à celui
       # que la session ECA passe dans file:///chorus/engine/sandboxes/...
-      - ${SANDBOXES:-${CHORUS_HOME}/engine/sandboxes}:/chorus/engine/sandboxes:ro
+      - ${CHORUS_HOME}/engine/sandboxes:/chorus/engine/sandboxes:ro
     ports:
       - "3004:3004"              # exposé hôte pour tests unitaires (T05)
     restart: unless-stopped
