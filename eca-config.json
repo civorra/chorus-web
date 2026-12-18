@@ -99,6 +99,14 @@
     "mcpServers": {
         "chorus": {
             "url": "http://chorus-mcp:3002/mcp"
+        },
+        // Playwright MCP — service playwright-mcp (réseau Docker Compose interne)
+        // Transport : Streamable HTTP (@playwright/mcp 0.0.88 — endpoint /mcp)
+        // /sse disponible aussi mais déprécié (legacy).
+        // ⛔ --allow-unrestricted-file-access requis côté service (voir docker-compose.yml)
+        // pour permettre playwright__browser_navigate("file:///chorus/engine/sandboxes/...")
+        "playwright": {
+            "url": "http://playwright-mcp:3004/mcp"
         }
     },
 
