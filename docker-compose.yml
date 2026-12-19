@@ -177,18 +177,22 @@ services:
     restart: unless-stopped
 
   playwright-mcp:
-    image: mcr.microsoft.com/playwright:v1.65.2-noble
+    build:
+      context: .
+      dockerfile: Dockerfile.playwright-mcp
     command:
-      - sh
-      - -c
-      - >-
-        npm install -g @playwright/mcp --silent 2>/dev/null &&
-        npx @playwright/mcp
-        --port 3004
-        --host 0.0.0.0
-        --allowed-hosts playwright-mcp:3004
-        --headless
-        --allow-unrestricted-file-access
+      - npx
+      - "@playwright/mcp"
+      - --port
+      - "3004"
+      - --host
+      - 0.0.0.0
+      - --allowed-hosts
+      - playwright-mcp:3004
+      - --browser
+      - chromium
+      - --headless
+      - --allow-unrestricted-file-access
     # ⛔ --allowed-hosts playwright-mcp OBLIGATOIRE (ENG-109 / diagnostic WEB-068) :
     # @playwright/mcp implémente une protection anti-DNS-rebinding : il inspecte
     # le header Host de chaque requête et refuse tout ce qui n'est pas localhost /
@@ -223,11 +227,11 @@ services:
           -H "Content-Type: application/json"
           -H "Accept: application/json, text/event-stream"
           -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"healthcheck","version":"1"}}}'
-          http://localhost:3004/mcp | grep -q '"serverInfo"'
+          http://playwright-mcp:3004/mcp | grep -q '"serverInfo"'
       interval: 15s
       timeout: 10s
       retries: 20
-      start_period: 120s
+      start_period: 15s
     restart: unless-stopped
 
   chorus-mcp:
