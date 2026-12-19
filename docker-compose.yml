@@ -87,10 +87,16 @@ services:
       # Décommenter uniquement si ce raccourci est souhaité pour un poste
       # de dev donné ; sinon laisser commenté par défaut (déploiement
       # portable, zéro dépendance à l'environnement hôte).
-      # - ${OAUTH_CREDENTIALS}:/root/.cache/eca/db.transit.json:ro
+      - ${OAUTH_CREDENTIALS}:/root/.cache/eca/db.transit.json:ro
       # eca-config.json monté en volume : override du COPY Dockerfile.eca,
       # évite un rebuild pour changer de provider (Anthropic ↔ Copilot).
       - ./eca-config.json:/etc/eca/config.json:ro
+    # Attendre que playwright-mcp soit opérationnel avant de démarrer eca-server.
+    # Sans ce depends_on, eca-server tente d'initialiser le MCP playwright pendant
+    # le npm install de playwright-mcp → connexion refusée → status "failed" permanent.
+    depends_on:
+      playwright-mcp:
+        condition: service_healthy
     # No port published to the host — only chorus-web (internal Compose
     # network) needs to reach this service, via https://eca-server:7777.
     restart: unless-stopped
@@ -180,8 +186,18 @@ services:
         npx @playwright/mcp
         --port 3004
         --host 0.0.0.0
+        --allowed-hosts playwright-mcp:3004
         --headless
         --allow-unrestricted-file-access
+    # ⛔ --allowed-hosts playwright-mcp OBLIGATOIRE (ENG-109 / diagnostic WEB-068) :
+    # @playwright/mcp implémente une protection anti-DNS-rebinding : il inspecte
+    # le header Host de chaque requête et refuse tout ce qui n'est pas localhost /
+    # 127.0.0.1 / ::1 / la valeur de --host (0.0.0.0 ici, inutilisable comme Host).
+    # Quand eca-server appelle http://playwright-mcp:3004/mcp depuis le réseau
+    # Docker interne, le header Host est "playwright-mcp:3004" → rejeté 403 →
+    # ECA reçoit une réponse non-JSON → log "null" + status "failed".
+    # Fix : déclarer "playwright-mcp" dans --allowed-hosts.
+    # (Pass '*' pour désactiver complètement la vérification en développement.)
     # ⛔ --allow-unrestricted-file-access OBLIGATOIRE :
     # par défaut @playwright/mcp bloque tous les accès file://.
     # Requis pour : playwright__browser_navigate("file:///chorus/engine/sandboxes/...")
@@ -196,6 +212,22 @@ services:
       - ${CHORUS_HOME}/engine/sandboxes:/chorus/engine/sandboxes:ro
     ports:
       - "3004:3004"              # exposé hôte pour tests unitaires (T05)
+    # Healthcheck : attend que @playwright/mcp réponde réellement au protocole MCP
+    # (pas seulement que le port soit ouvert — npm install peut prendre 60-90s).
+    # start_period laisse le temps au npm install de se terminer au premier démarrage.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -sf --max-time 5
+          -H "Content-Type: application/json"
+          -H "Accept: application/json, text/event-stream"
+          -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"healthcheck","version":"1"}}}'
+          http://localhost:3004/mcp | grep -q '"serverInfo"'
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 120s
     restart: unless-stopped
 
   chorus-mcp:
