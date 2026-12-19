@@ -835,6 +835,30 @@ function openChorusCheckTerminal(action) {
   }, cmd);
 }
 
+// ─── GARDE-FOU BACKDROP ───────────────────────────────────────────────────
+// Appelé quand l'utilisateur clique EN DEHORS du panneau terminal (zone
+// grisée de l'overlay). Affiche TOUJOURS une confirmation, que la session
+// soit en cours de streaming ou simplement ouverte/idle — contrairement au
+// bouton ✕ qui ne garde que pendant le streaming (_lvlTermAbortCtrl set).
+// Si confirmé et stream actif : on arrête d'abord le stream (nullifie
+// _lvlTermAbortCtrl) pour éviter un 2e confirmDialog dans closeLevelTerminal().
+async function _lvlTermBackdropClick() {
+  if (!_lvlTermCtx) return; // pas de terminal ouvert — normalement impossible
+  const isActive = !!_lvlTermAbortCtrl;
+  if (!await confirmDialog({
+    title: isActive
+      ? 'Fermer le terminal — session ECA en cours'
+      : 'Fermer le terminal ECA ?',
+    consequence: isActive
+      ? 'La génération en cours sera interrompue et l\'historique perdu.\nPréférez « ➖ Réduire » pour continuer en arrière-plan.'
+      : 'L\'historique de cette session sera effacé.',
+    destructive: isActive,
+  })) return;
+  // Arrêter le stream d'abord (évite un 2e confirmDialog dans closeLevelTerminal)
+  if (isActive) levelTerminalStop();
+  closeLevelTerminal();
+}
+
 async function closeLevelTerminal() {
   if (_lvlTermAbortCtrl) {
     if (!await confirmDialog({

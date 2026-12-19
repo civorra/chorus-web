@@ -403,16 +403,18 @@ function renderProjectsTab() {
 
   // ── Sandbox vide : aucun projet du tout ──────────────────────
   if (projs.length === 0) {
+    // Masquer le bouton "+ Import project" en haut à droite — redondant avec
+    // le gros bouton CTA central affiché ci-dessous dans l'état vide.
+    if (importBtnWrap) importBtnWrap.style.display = 'none';
     const ctx0 = entities[0];
     const entityPathEx = ctx0 ? `$workspace/${sbId}/${ctx0.path}/` : `$workspace/${sbId}/workspace/default/`;
-    const sbIdSafe = escapeHtml(sbId);
     document.getElementById('imported-list').innerHTML = `
       <div class="empty-state es-onboarding" style="padding:36px 0 20px">
         <div class="es-icon">📭</div>
         <div class="es-title">Sandbox vide</div>
         <div class="es-sub">Commencez par importer votre corpus et configurer la base de connaissances.</div>
         <button class="btn btn-primary btn-primary-action" style="margin-top:16px"
-                onclick="openLevelTerminal('sandbox', {sbId:'${sbIdSafe}'})">
+                onclick="openImportModal()">
           ▶ Importer un projet
         </button>
         <div class="onboarding-checklist">
