@@ -1,0 +1,12 @@
+FROM mcr.microsoft.com/playwright:v1.65.2-noble
+
+# Pré-installer @playwright/mcp au build plutôt qu'au runtime.
+# Élimine le délai npm install (60-90s) qui causait une race condition avec
+# eca-server malgré le depends_on service_healthy (start_period 120s).
+# Le démarrage devient immédiat : npx trouve le package déjà dans le PATH global.
+RUN npm install -g @playwright/mcp
+
+# Installer Chromium + ses dépendances système.
+# L'image de base mcr.microsoft.com/playwright contient le framework mais
+# pas les browsers — requis pour --eca-vision (browser_take_screenshot via MCP).
+RUN npx @playwright/mcp install-browser chrome-for-testing
