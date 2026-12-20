@@ -277,19 +277,20 @@ async function fetchFeedStatus(sbId) {
     if (!d.ok || !d.found) return null;
     // Normaliser la réponse MCP vers la shape attendue par updateConfirmFeedBtn
     return {
-      status:                  d.status        || 'waiting',
+      status:                  d.status                     || 'waiting',
       converged:               d.status === 'converged',
-      passesDone:              d.passes_done   || 0,
-      maxPasses:               d.max_passes    || 0,
-      coveragePct:             0,
-      pendingA:                0,
-      pendingB:                0,
-      nextAction:              d.next_action   || null,
-      newRulesThisPass:        0,
-      suggestedNextFile:       d.current_file  || null,
-      deferredUnchangedPasses: 0,
-      unresolvedDeferredNotes: [],
-      lastUpdate:              d.last_update   || null,
+      passesDone:              d.passes_done                || 0,
+      maxPasses:               d.max_passes                 || 0,
+      coveragePct:             d.coverage_pct               || 0,
+      pendingA:                (d.files_mode_a_pending || []).length,
+      pendingB:                (d.files_mode_b_pending || []).length,
+      nextAction:              d.next_action                || null,
+      newRulesThisPass:        d.new_rules_this_pass        || 0,
+      suggestedNextFile:       d.suggested_next_file        || null,  // WEB-073 fix (was: d.current_file)
+      deferredC:               d.deferred_c                 || 0,     // WEB-073
+      deferredUnchangedPasses: d.deferred_unchanged_passes  || 0,     // WEB-073 fix (was: 0)
+      unresolvedDeferredNotes: d.unresolved_deferred_notes  || [],    // WEB-073
+      lastUpdate:              d.last_update                || null,
     };
   } catch (err) {
     if (!err.isMcpDown) return null;
@@ -445,6 +446,51 @@ function updateConfirmFeedBtn(feedStatus, hasScoping) {
       break;
 
     case 'waiting': {
+      // WEB-073 — Deferred terminal : suggested_next_file=null + stagnation ≥ 1
+      // Le skill devrait émettre stopped_max_passes (ENG-117), mais en attendant
+      // le fix skill, la webapp détecte le cas terminal et adapte le label.
+      const isTerminal = !feedStatus.suggestedNextFile
+        && (feedStatus.deferredC || 0) > 0
+        && (feedStatus.deferredUnchangedPasses || 0) >= 1;
+
+      // Passe de confirmation SP1 : deferredC=0, suggestedNextFile=null,
+      // newRulesThisPass > 0 (la passe précédente a ajouté des règles)
+      // → une dernière passe "à blanc" est nécessaire pour confirmer la stabilité.
+      const isSP1Confirmation = !feedStatus.suggestedNextFile
+        && (feedStatus.deferredC || 0) === 0
+        && (feedStatus.deferredUnchangedPasses || 0) === 0;
+
+      if (isTerminal) {
+        const notes = (feedStatus.unresolvedDeferredNotes || []);
+        const reason = notes.length > 0
+          ? notes.map(n => n.item).join(', ')
+          : `${feedStatus.deferredC} Deferred-C fixe(s)`;
+        btn.disabled    = true;
+        btn.textContent = `⚠️ Feed max (${feedStatus.coveragePct}%) — Deferred fixe`;
+        btn.style.color       = 'var(--warn,#FF9F0A)';
+        btn.style.borderColor = 'var(--warn,#FF9F0A)';
+        btn.style.opacity     = '0.75';
+        btn.title = `Couverture maximale atteinte (${feedStatus.coveragePct}%) avec le corpus actuel.\n`
+          + `Deferred-C terminal : ${reason}\n`
+          + (feedStatus.nextAction || 'Ajouter le corpus manquant pour débloquer.');
+        btn.onclick = null;
+        stopFeedStatusPolling();
+        break;
+      }
+
+      if (isSP1Confirmation) {
+        btn.disabled    = false;
+        btn.textContent = `▶ Feed SP1 (${feedStatus.passesDone + 1}/${feedStatus.maxPasses}) — confirmation (${feedStatus.coveragePct}%)`;
+        btn.style.color       = 'var(--ok,#30D158)';
+        btn.style.borderColor = 'var(--ok,#30D158)';
+        btn.style.opacity     = '1';
+        btn.title = `Passe de confirmation SP1 — ${feedStatus.coveragePct}% couverture, 0 Deferred-C.\n`
+          + `Si cette passe ne génère aucune nouvelle règle, le feed converge (SP1).\n`
+          + (feedStatus.nextAction || '');
+        btn.onclick = () => launchConfirmFeed(undefined, feedStatus.nextAction);
+        break;
+      }
+
       const pending = (feedStatus.pendingA || 0) + (feedStatus.pendingB || 0);
       const badges = feedStatusBadges(feedStatus);
       btn.disabled    = false;
