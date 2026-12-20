@@ -175,29 +175,29 @@ console.log('\n[WEB-069 T21–T22] Câblage MCP blackboard\n');
 
   // ── T23–T24 : E2E — curl contre MCP live ────────────────────────────────
 
+  // E2E sur mcp-blackboard:3006 (bb_* generics) — ou chorus-mcp:3002 (chorus_bb_*)
   const MCP_HOST = process.env.MCP_HOST || 'localhost';
-  const MCP_PORT = process.env.MCP_PORT || '3002';
+  const MCP_PORT = process.env.MCP_PORT || '3006';  // mcp-blackboard par défaut
   const MCP_URL  = `http://${MCP_HOST}:${MCP_PORT}/mcp`;
+  // Nom des tools selon le service (3006=bb_*, 3002=chorus_bb_*)
+  const BB_SET  = MCP_PORT === '3002' ? 'chorus_bb_set'  : 'bb_set';
+  const BB_LOCK = MCP_PORT === '3002' ? 'chorus_bb_lock' : 'bb_lock';
 
-  // Vérification : serveur accessible ET tools chorus_bb_* déployés
+  // Vérification via /health (plus fiable que tools/list sur StreamableHTTP)
+  const HEALTH_URL = `http://${MCP_HOST}:${MCP_PORT}/health`;
   let mcpAccessible = false;
   try {
     const http = require('http');
     const body = await new Promise((resolve) => {
       let data = '';
-      const req = http.request(MCP_URL, { method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        timeout: 2000 }, (res) => {
-          res.on('data', (c) => { data += c; });
-          res.on('end', () => resolve(data));
-        });
+      const req = http.request(HEALTH_URL, { method:'GET', timeout:2000 },
+        (res) => { res.on('data', c => { data += c; }); res.on('end', () => resolve(data)); });
       req.on('error', () => resolve(''));
       req.on('timeout', () => { req.destroy(); resolve(''); });
-      req.write(JSON.stringify({ jsonrpc:'2.0', method:'tools/list', id:1, params:{} }));
       req.end();
     });
-    // Vérifier que chorus_bb_set est dans la liste (sinon container pas encore rebuild)
-    mcpAccessible = body.includes('chorus_bb_set');
+    // Accepter bb_set (mcp-blackboard:3006) OU chorus_bb_set (chorus-mcp:3002)
+    mcpAccessible = body.includes('bb_set');
   } catch (_) { /* inaccessible */ }
 
   if (!mcpAccessible) {
@@ -208,44 +208,52 @@ console.log('\n[WEB-069 T21–T22] Câblage MCP blackboard\n');
     // T23 et T24 : implémentation E2E via fetch (nécessite Node 18+)
     const { fetch } = globalThis;
 
-    await test('T23 — E2E chorus_bb_set (session A) + chorus_bb_get (session B)', async () => {
-      const mcpCall = async (tool, args) => {
-        const r = await fetch(MCP_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Chorus-Client': 'eca-test' },
-          body: JSON.stringify({ jsonrpc:'2.0', method:'tools/call', id:1,
-            params: { name: tool, arguments: args } }),
-        });
-        const body = await r.json();
-        return JSON.parse(body.result?.content?.[0]?.text || '{}');
-      };
-      const setR = await mcpCall('chorus_bb_set', {
-        key: 'global/e2e-test', value: 'hello-WEB-069', session: 'eca-e2e-A', type: 'string' });
-      assert.ok(setR.ok, `set failed: ${JSON.stringify(setR)}`);
-      const getR = await mcpCall('chorus_bb_get', { key: 'global/e2e-test' });
-      assert.ok(getR.ok, `get failed: ${JSON.stringify(getR)}`);
+    // Helper MCP call via curl (réponse SSE : extraire la ligne data:)
+    const { execSync } = require('child_process');
+    const mcpCall = (tool, args) => {
+      try {
+        const body = JSON.stringify({ jsonrpc:'2.0', method:'tools/call', id:1,
+          params: { name: tool, arguments: args } });
+        const out = execSync(
+          `curl -sf --max-time 5 -X POST "${MCP_URL}" ` +
+          `-H "Content-Type: application/json" ` +
+          `-H "Accept: application/json, text/event-stream" ` +
+          `-H "X-Chorus-Client: eca-test" ` +
+          `-d '${body.replace(/'/g, "'\\''")}'`,
+          { encoding: 'utf8', timeout: 6000 }
+        );
+        // Réponse SSE : "event: message\ndata: {...}\n\n" — extraire la ligne data:
+        const dataLine = out.split('\n').find(l => l.startsWith('data:'));
+        const parsed = JSON.parse(dataLine ? dataLine.slice(5).trim() : out);
+        return JSON.parse(parsed.result?.content?.[0]?.text || '{}');
+      } catch (_) { return {}; }
+    };
+
+    await test(`T23 — E2E ${BB_SET} (session A) + ${BB_SET.replace('set','get')} (session B)`, async () => {
+      const BB_GET = BB_SET.replace('set', 'get');
+      const setR = await mcpCall(BB_SET, {
+        key: 'global/e2e-test-WEB069', value: 'hello-WEB-069',
+        session: 'eca-e2e-A', type: 'string' });
+      assert.ok(setR.ok, `${BB_SET} failed: ${JSON.stringify(setR)}`);
+      const getR = await mcpCall(BB_GET, { key: 'global/e2e-test-WEB069' });
+      assert.ok(getR.ok, `${BB_GET} failed: ${JSON.stringify(getR)}`);
       assert.strictEqual(getR.slot.value, 'hello-WEB-069',
         `valeur attendue "hello-WEB-069", reçu: ${getR.slot?.value}`);
     });
 
-    await test('T24 — E2E chorus_bb_lock session A + refus session B', async () => {
-      const mcpCall = async (tool, args) => {
-        const r = await fetch(MCP_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Chorus-Client': 'eca-test' },
-          body: JSON.stringify({ jsonrpc:'2.0', method:'tools/call', id:1,
-            params: { name: tool, arguments: args } }),
-        });
-        const body = await r.json();
-        return JSON.parse(body.result?.content?.[0]?.text || '{}');
-      };
-      const lockA = await mcpCall('chorus_bb_lock', {
-        resource: 'e2e-resource', session: 'eca-e2e-A', ttl_minutes: 5 });
+    await test(`T24 — E2E ${BB_LOCK} session A + refus session B`, async () => {
+      const BB_UNLOCK = BB_LOCK.replace('lock', 'unlock');
+      // Libérer d'abord au cas où un test précédent aurait laissé un verrou
+      await mcpCall(BB_UNLOCK, { resource: 'e2e-lock-resource', session: 'eca-e2e-A' });
+      const lockA = await mcpCall(BB_LOCK, {
+        resource: 'e2e-lock-resource', session: 'eca-e2e-A', ttl_minutes: 5 });
       assert.ok(lockA.acquired, `lock A attendu acquired:true, reçu: ${JSON.stringify(lockA)}`);
-      const lockB = await mcpCall('chorus_bb_lock', {
-        resource: 'e2e-resource', session: 'eca-e2e-B', ttl_minutes: 5 });
+      const lockB = await mcpCall(BB_LOCK, {
+        resource: 'e2e-lock-resource', session: 'eca-e2e-B', ttl_minutes: 5 });
       assert.ok(!lockB.acquired,
         `lock B attendu acquired:false (ressource prise par A), reçu: ${JSON.stringify(lockB)}`);
+      // Nettoyage
+      await mcpCall(BB_UNLOCK, { resource: 'e2e-lock-resource', session: 'eca-e2e-A' });
     });
   }
 

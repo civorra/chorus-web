@@ -1,0 +1,22 @@
+# mcp/Dockerfile.blackboard — Container autonome mcp-blackboard (WEB-074 / S-013)
+#
+# Réutilise la même image Node.js que mcp/Dockerfile.
+# Seul le point d'entrée diffère : blackboard-server.js au lieu de index.js.
+#
+# Build depuis la racine chorus-web :
+#   docker build -f mcp/Dockerfile.blackboard -t mcp-blackboard .
+
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Copier les dépendances MCP et les installer
+COPY mcp/package.json mcp/package-lock.json* ./
+RUN npm ci --omit=dev 2>/dev/null || npm install --omit=dev
+
+# Le code source arrive via le volume ${CHORUS_HOME}:/chorus
+# (aucune copie — même pattern que chorus-mcp)
+
+EXPOSE 3006
+
+CMD ["node", "/chorus/web/mcp/blackboard-server.js"]
