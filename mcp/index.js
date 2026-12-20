@@ -1,7 +1,7 @@
 /**
  * mcp/index.js — Serveur MCP chorus-kb
  *
- * 32 tools exposés sur le port 3002 :
+ * 40 tools exposés sur le port 3002 :
  *   chorus_thesaurus_resolve       — Pending → Confirmed / Out-of-scope
  *   chorus_thesaurus_add           — alias direct en Confirmed
  *   chorus_audit_patch             — patch gap comblable dans project-import JSON
@@ -34,6 +34,14 @@
  *   chorus_agent_org               — contenu brut agent/<slug>.org (WEB-042)
  *   chorus_rule_list               — liste des règles YAML d'un agent (WEB-042)
  *   chorus_run_report_detail       — run-report complet + explain/synthese links (WEB-042)
+ *   chorus_bb_set                  — écrire/mettre à jour un slot blackboard (WEB-069)
+ *   chorus_bb_get                  — lire un slot blackboard par clé exacte (WEB-069)
+ *   chorus_bb_query                — recherche filtrée dans le blackboard (WEB-069)
+ *   chorus_bb_delete               — supprimer un slot blackboard (WEB-069)
+ *   chorus_bb_lock                 — acquérir un verrou de ressource (WEB-069)
+ *   chorus_bb_unlock               — libérer un verrou de ressource (WEB-069)
+ *   chorus_bb_snapshot             — vue d'ensemble du blackboard (WEB-069)
+ *   chorus_bb_clear                — purge sélective des slots (WEB-069)
  *
  * Transport : Streamable HTTP (MCP SDK v1.x), stateless — un McpServer par requête.
  * Logging   : chaque appel outil loggué via mcp/logger.js (stdout + fichier rotatif).
@@ -74,6 +82,7 @@ const { registerRuleTraceAddTool,
         registerNonConformityMotifAddTool,
         registerAuditBlockWriteTool,
         registerReadmeCountersUpdateTool } = require('./tools/yaml-meta'); // WEB-040
+const { registerBlackboardTools }          = require('./tools/blackboard'); // WEB-069
 const { logToolCall, logEvent, runWithConsumer } = require('./logger');
 
 const PORT = parseInt(process.env.MCP_PORT || '3002', 10);
@@ -111,6 +120,14 @@ const ALL_TOOLS = [
   'chorus_agent_org',                   // WEB-042
   'chorus_rule_list',                   // WEB-042
   'chorus_run_report_detail',           // WEB-042
+  'chorus_bb_set',                      // WEB-069
+  'chorus_bb_get',                      // WEB-069
+  'chorus_bb_query',                    // WEB-069
+  'chorus_bb_delete',                   // WEB-069
+  'chorus_bb_lock',                     // WEB-069
+  'chorus_bb_unlock',                   // WEB-069
+  'chorus_bb_snapshot',                 // WEB-069
+  'chorus_bb_clear',                    // WEB-069
 ];
 
 // ── Factory McpServer ─────────────────────────────────────────────────────
@@ -146,6 +163,7 @@ function createMcpServer() {
   registerAgentOrgTool(srv);                 // WEB-042
   registerRuleListTool(srv);                 // WEB-042
   registerRunReportDetailTool(srv);          // WEB-042
+  registerBlackboardTools(srv);              // WEB-069
   return srv;
 }
 
