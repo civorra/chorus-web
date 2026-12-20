@@ -114,3 +114,4 @@ RUN chmod +x /usr/local/bin/claude-python
 WORKDIR /chorus
 EXPOSE 7777
 ENTRYPOINT ["/usr/local/bin/eca-bootstrap.sh"]
+
