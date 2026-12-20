@@ -253,5 +253,21 @@ services:
     # Pas de depends_on : chorus-mcp est autonome (deps dans /app/node_modules)
     restart: unless-stopped
 
+  mcp-blackboard:
+    build:
+      context: .
+      dockerfile: mcp/Dockerfile.blackboard
+    environment:
+      - BB_ROOT=/chorus/eca/bb
+      - BB_DEFAULT_PROJECT=chorus
+      - BB_PORT=3006
+      - NODE_PATH=/app/node_modules
+    volumes:
+      # Même volume que chorus-mcp — fichiers .org partagés entre containers
+      - ${CHORUS_HOME}:/chorus
+    ports:
+      - "3006:3006"           # exposé hôte pour sessions Emacs-ECA
+    restart: unless-stopped
+
 volumes:
   node_modules_chorus:
