@@ -71,7 +71,22 @@ console.log('\n[WEB-075] Config ECA host + AGENTS.md bb_*\n');
       'Référence localhost:3006 absente de AGENTS.md');
   });
 
-  skip('T05 — E2E session Emacs bb_snapshot réussi', 'docker-compose build + redémarrage requis');
+  await test('T05 — E2E bb_snapshot via mcp-blackboard:3006 (simule session Emacs)', async () => {
+    const { execSync } = require('child_process');
+    const body = JSON.stringify({ jsonrpc:'2.0', method:'tools/call', id:1,
+      params: { name:'bb_snapshot', arguments:{ format:'summary' } } });
+    const out = execSync(
+      `curl -sf --max-time 5 -X POST http://localhost:3006/mcp ` +
+      `-H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" ` +
+      `-H "X-Chorus-Client: eca-emacs" -d '${body.replace(/'/g, "'\\''")}'`,
+      { encoding: 'utf8' });
+    const dataLine = out.split('\n').find(l => l.startsWith('data:'));
+    const parsed = JSON.parse(dataLine ? dataLine.slice(5).trim() : out);
+    const result = JSON.parse(parsed.result?.content?.[0]?.text || '{}');
+    assert.ok(result.ok === true, `bb_snapshot failed: ${JSON.stringify(result)}`);
+    assert.ok('total_slots' in result || 'namespaces' in result,
+      `snapshot inattendu: ${JSON.stringify(result)}`);
+  });
 
   console.log(`\n[WEB-075] Résultat : ${passed} ✅  ${failed} ❌  ${skipped} ⏭`);
   if (failed > 0) process.exit(1);

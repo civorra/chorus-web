@@ -75,7 +75,20 @@ console.log('\n[WEB-074] Container mcp-blackboard autonome\n');
   });
 
   // T05 — E2E
-  skip('T05 — E2E curl localhost:3006/health', 'docker-compose build requis');
+  await test('T05 — E2E curl localhost:3006/health → 8 tools bb_*', async () => {
+    const { execSync } = require('child_process');
+    const out = execSync('curl -sf --max-time 5 http://localhost:3006/health',
+      { encoding: 'utf8' });
+    const data = JSON.parse(out);
+    assert.ok(data.ok === true, `ok attendu true, reçu: ${JSON.stringify(data)}`);
+    assert.strictEqual(data.service, 'mcp-blackboard', `service attendu mcp-blackboard`);
+    assert.ok(Array.isArray(data.tools) && data.tools.length === 8,
+      `8 tools attendus, reçu: ${data.tools?.length}`);
+    for (const t of ['bb_set','bb_get','bb_query','bb_delete','bb_lock','bb_unlock','bb_snapshot','bb_clear'])
+      assert.ok(data.tools.includes(t), `tool ${t} absent`);
+    for (const t of data.tools)
+      assert.ok(!t.startsWith('chorus_'), `tool ${t} ne devrait pas avoir le préfixe chorus_`);
+  });
 
   console.log(`\n[WEB-074] Résultat : ${passed} ✅  ${failed} ❌  ${skipped} ⏭`);
   if (failed > 0) process.exit(1);
