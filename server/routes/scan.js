@@ -97,14 +97,20 @@ router.get('/sandboxes/:sbId/corpus', (req, res) => {
 });
 
 // ── GET /sandboxes/:sbId/corpus-files ────────────────────────────────────
-// Liste récursive de tous les fichiers non-cachés dans corpus/ et ses
-// sous-dossiers. Utilisé par le pré-vol Pipeline Feed pour présenter la
-// liste à l'utilisateur avant d'ouvrir le terminal ECA.
+// Liste récursive des fichiers corpus exploitables par chorus-feed (.md, .txt)
+// dans corpus/ et ses sous-dossiers, en excluant :
+//   - corpus/img/   : images extraites par chorus-pdf --eca-vision (WEB-072)
+//   - corpus/sources/ : fichiers sources originaux (PDFs, DOCX, XLSX, …)
+// Utilisé par le pré-vol Pipeline Feed pour présenter la liste à l'utilisateur
+// avant d'ouvrir le terminal ECA.
 router.get('/sandboxes/:sbId/corpus-files', (req, res) => {
   const { SANDBOXES_DIR } = require('../../chorus/fs');
   try {
     const corpusRoot = path.join(SANDBOXES_DIR(), req.params.sbId, 'corpus');
-    const NON_DOC = /\.(log|pyc|pyo|tmp|bak|swp)$/i;
+    // Whitelist : seules les extensions lisibles par chorus-feed
+    const CORPUS_EXT  = /\.(md|txt)$/i;
+    // Répertoires à ne pas explorer (images eca-vision, sources originaux)
+    const SKIP_DIRS   = /^(img|sources)$/i;
     const files = [];
     function scan(dir, relBase) {
       let entries;
@@ -113,8 +119,10 @@ router.get('/sandboxes/:sbId/corpus-files', (req, res) => {
         if (e.name.startsWith('.')) continue;
         const relPath = relBase ? `${relBase}/${e.name}` : e.name;
         const full    = path.join(dir, e.name);
-        if (e.isDirectory()) { scan(full, relPath); }
-        else if (!NON_DOC.test(e.name)) {
+        if (e.isDirectory()) {
+          // Ne pas descendre dans img/ ni sources/
+          if (!SKIP_DIRS.test(e.name)) scan(full, relPath);
+        } else if (CORPUS_EXT.test(e.name)) {
           let size = null;
           try { size = fs.statSync(full).size; } catch {}
           files.push({ name: e.name, relPath, size });

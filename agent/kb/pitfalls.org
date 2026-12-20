@@ -1,6 +1,6 @@
 #+TITLE: Chorus Web — Pitfalls
 #+DATE: 2026-11-20
-#+LAST_COMMIT: 83471c5 — 2026-12-17 (WEB-066 headless default — last pitfall analysis)
+#+LAST_COMMIT: 5d11559 — 2026-12-20 (WEB-072 corpus-files whitelist)
 #+AUTHOR: ECA KB
 #+DESCRIPTION: Known pitfalls, confirmed bugs, and non-obvious invariants in chorus-web. Read before any modification.
 
@@ -645,3 +645,38 @@ to find the culprit, as was done here.
 ~chorus-import-project.md~ / ~chorus-cbom-import.md~ should be made to show a full
 *file-level* JSON example (array wrapper included) for the Niveau 2 thesaurus format,
 not just a single-entry fragment — see engine repo, same incident.
+
+* P-24 — corpus-files route: blacklist NON_DOC trop étroite — images eca-vision retournées (WEB-072)
+
+** Symptom
+Le panneau "Pipeline Feed — Sélection du corpus" listait des centaines d'images ~.png~
+dans les checkboxes (sandbox 02 : > 200 fichiers pré-sélectionnés issus de ~corpus/img/~).
+
+** Root cause
+La route ~GET /api/sandboxes/:sbId/corpus-files~ dans ~server/routes/scan.js~ utilisait
+une blacklist ~NON_DOC = /\.(log|pyc|pyo|tmp|bak|swp)$/i~. Cette liste noire n'exclut
+pas ~.png~, ~.jpg~, ~.pdf~, ~.json~, ni le répertoire ~corpus/img/~ créé par
+~chorus-pdf --eca-vision~.
+
+** Fix in place (WEB-072)
+Remplacement par une **whitelist** et une exclusion explicite de répertoires :
+
+#+begin_src javascript
+const CORPUS_EXT = /\.(md|txt)$/i;      // seules les extensions exploitables par chorus-feed
+const SKIP_DIRS  = /^(img|sources)$/i;  // img/ = eca-vision images, sources/ = PDFs bruts
+#+end_src
+
+~chorus-feed~ ne consomme que des ~.md~ et ~.txt~ — toute autre extension est un artefact
+intermédiaire, pas un fichier corpus ingérable.
+
+** Impact if ignored
+Réintroduire une blacklist ou un scan récursif non-filtré dans cette route saturer le
+panneau pré-vol avec des fichiers non-ingérables (images, PDFs, JSON manifests).
+Les cas les plus graves : PDFs dans ~corpus/sources/~ (plusieurs Mo chacun),
+~manifest.json~ dans chaque sous-dossier ~img/~.
+
+** Directories to always skip in corpus scans
+- ~corpus/img/~    — images par page de ~chorus-pdf --eca-vision~ (depuis ENG-106)
+- ~corpus/sources/~ — originaux (PDF/DOCX/XLSX) depuis la vue Corpus (WEB-060)
+- ~corpus/split/~ — sous-PDFs de ~chorus-pdf --large-doc~ (ENG-104); exclu côté
+  corpus panel mais pas encore de ~corpus-files~ avant WEB-072
