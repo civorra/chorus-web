@@ -245,6 +245,8 @@ services:
       - SANDBOXES=${SANDBOXES:-/chorus/engine/sandboxes}
       - MCP_PORT=3002
       - NODE_PATH=/app/node_modules
+      - BB_ROOT=/chorus/eca/bb
+      - BB_DEFAULT_PROJECT=chorus
     volumes:
       # Accès lecture/écriture aux sandboxes (thésaurus, project-import JSON)
       - ${CHORUS_HOME}:/chorus
