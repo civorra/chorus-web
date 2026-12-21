@@ -1,6 +1,6 @@
 #+TITLE: Chorus Web — Architecture
 #+DATE: 2026-11-20
-#+LAST_COMMIT: 83471c5 — 2026-12-17 (WEB-066 headless default — last significant structural change)
+#+LAST_COMMIT: d015cef — 2026-12-20 (story/S-013 — mcp-blackboard container autonome)
 #+AUTHOR: ECA KB
 #+DESCRIPTION: Global architecture of chorus-web: stack, module layout, data flows, ECA integration, Perl bridge, auth, Docker.
 
@@ -29,6 +29,7 @@ chorus-web/
   eca-client.js               ← All communication with eca-server (SSE, polling)
   prompts.js                  ← System prompts for chorus-check / chorus-complete-report
   chorus-web.html/js/css      ← SPA frontend (served with no-store headers)
+  ui/                         ← 10 modules ES frontend (S-006 modularisation)
   chorus/
     index.js                  ← Public API re-exporter
     fs.js                     ← CHORUS_HOME(), SANDBOXES_DIR(), low-level file helpers
@@ -48,6 +49,20 @@ chorus-web/
       reports.js              ← /api/sandboxes/:sbId/reports — read/serve report files
       terminal.js             ← /api/sandboxes/:sbId/terminal — SSE interactive ECA terminal
       thesaurus.js            ← /api/sandboxes/:sbId/thesaurus — alias resolution endpoints
+    services/
+      terminal-service.js     ← Terminal business logic (ECA session, SSE, ask_user, taskboard)
+  mcp/
+    index.js                  ← chorus-mcp server (chorus_* tools, monté sous /mcp dans server.js)
+    blackboard-server.js      ← mcp-blackboard server autonome (bb_* tools, port 3006)
+    lib/
+      BlackboardEngine.js     ← Moteur blackboard (set/get/query/lock/unlock/snapshot/clear)
+      bb-tools.js             ← Enregistrement des 8 tools bb_* (container autonome)
+      storage/
+        ShardedOrgStorage.js  ← Persistance org-mode shardée (implémente IStorage)
+    tools/
+      sandbox.js              ← chorus_sandbox_index, chorus_sandbox_detail, … (lecture KB)
+      kb-agent.js             ← chorus_kb_*, chorus_rule_content, … (lecture règles/org)
+      blackboard.js           ← chorus_bb_* (variante interne chorus-mcp, alias bb_*)
 #+END_EXAMPLE
 
 * Data flow — normal request lifecycle
@@ -255,11 +270,50 @@ sources coexistent et le ~thesaurus-assistant~ doit les deux drainer :
 Le ~thesaurus-assistant~ garantit qu'à la fin de chaque session, ~thesaurus.org § * Pending~
 est vide — les entrées non résolues y sont transférées vers ~<projId>.thesaurus.json § pending~.
 
+* Blackboard MCP — architecture (S-011 / S-013)
+
+Mémoire partagée inter-sessions ECA.  Accessible en lecture/écriture depuis :
+- Le host Emacs-ECA via ~http://localhost:3006/mcp~
+- Le réseau Docker interne via ~http://mcp-blackboard:3006/mcp~
+- La webapp via ~mcp/tools/blackboard.js~ (montée dans chorus-mcp, non exposée directement)
+
+** Accès host vs Docker
+
+| Contexte | URL | Tools disponibles |
+|---+---+---|
+| Emacs-ECA (host) | ~http://localhost:3006/mcp~ (via ~eca-config.json~) | ~bb_*~ |
+| Container chorus-web / eca-server | ~http://mcp-blackboard:3006/mcp~ (réseau Docker interne) | ~bb_*~ |
+
+La clé ~"mcp-blackboard"~ dans ~eca-config.json~ pointe sur ~http://mcp-blackboard:3006/mcp~ (interne Docker). Sur le host, le port 3006 est exposé directement (~ports: "3006:3006"~).
+
+** Namespace key convention
+
+Toute clé doit respecter ~<namespace>/<subkey>~.  Namespaces courants :
+
+| Namespace | Contenu | Shard |
+|---+---+---|
+| ~session/<id>/~ | Statut et contexte de session ECA | ~sessions.org~ |
+| ~handoff/<from>/~ | Données de transfert inter-sessions | ~handoff/<from>.org~ |
+| ~ticket/<id>/~ | Contexte d'un ticket en cours | ~ticket/<id>.org~ |
+| ~story/<id>/~ | Contexte d'une story | ~story/<id>.org~ |
+| ~sandbox/<name>/~ | Données liées à un sandbox | ~sandbox/<name>.org~ |
+| ~global/~ | État global projet | ~global.org~ |
+| ~lock/~ | ⛔ Réservé — usage interne engine uniquement | — |
+
+** Conventions de session
+
+- ~session/eca-N/status~ : ~"working"~ | ~"paused"~
+- ~handoff/eca-N/context~ : résumé de ce qui a été fait
+- ~handoff/eca-N/next~ : prochaine action concrète
+- ~handoff/eca-N/locks~ : ressources verrouillées à reprendre
+- TTL recommandé : ~480 min~ (working) · ~2880 min~ (paused/handoff)
+
 * Docker deployment
 
-~docker-compose.yml~ defines two services:
+~docker-compose.yml~ defines three services:
 - ~chorus-web~ — this Node.js app (port 3000, mounts CHORUS_HOME and Docker socket)
 - ~eca-server~  — ECA headless server (port 7777, TLS self-signed *.local.eca.dev)
+- ~mcp-blackboard~ — Blackboard MCP autonome (port 3006, même volume ~${CHORUS_HOME}:/chorus~)
 
 ~eca-bootstrap.sh~ runs at container startup: injects ~ANTHROPIC_API_KEY~ from
 ~$CHORUS_HOME/.webapp-auth.json~ if present; falls back to env var.

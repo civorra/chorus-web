@@ -1,6 +1,6 @@
 #+TITLE: Chorus Web — Components
 #+DATE: 2026-11-20
-#+LAST_COMMIT: 83471c5 — 2026-12-17 (WEB-066 headless default — ui/ last touched)
+#+LAST_COMMIT: d015cef — 2026-12-20 (story/S-013 — mcp-blackboard container autonome)
 #+AUTHOR: ECA KB
 #+DESCRIPTION: Detailed description of every JS module in chorus-web: routes, chorus/ package, helpers, auth, eca-client, prompts.
 
@@ -309,6 +309,131 @@ Exposes the thesaurus resolution API used by the webapp Thesaurus tab:
 - ~POST /api/sandboxes/:sbId/thesaurus/resolve~ — confirm/reject/out-of-scope an alias
 - ~POST /api/sandboxes/:sbId/thesaurus/unconfirm~ — revert a confirmed alias
 Delegates to ~chorus/thesaurus.js~.
+
+* mcp/ — MCP server layer (S-003 / S-013)
+
+** Overview
+
+Deux serveurs MCP distincts dans la webapp :
+
+| Serveur | Entrée | Port | Outils | Depuis |
+|---+---+---+---+---|
+| ~mcp/index.js~ (chorus-mcp) | Monté dans ~server.js~ sous ~/mcp~ | 3000 (partagé) | ~chorus_*~ (lecture sandbox/KB, écriture métadonnées) | S-003 |
+| ~mcp/blackboard-server.js~ (mcp-blackboard) | Container autonome | 3006 | ~bb_*~ (blackboard inter-sessions) | S-013 |
+
+** chorus-mcp — ~mcp/index.js~
+
+Serveur MCP intégré au container ~chorus-web~, exposé via le proxy Express ~/mcp~.
+Tools : lecture sandbox/KB (~chorus_sandbox_index~, ~chorus_coverage_report~, …) +
+outils écriture métadonnées (~chorus_rule_trace_add~, ~chorus_audit_block_write~, …).
+Sources : ~mcp/tools/sandbox.js~, ~mcp/tools/kb-agent.js~, ~mcp/tools/blackboard.js~.
+
+** Blackboard MCP — architecture (S-011 / S-013)
+
+Architecture en 3 couches :
+
+| Couche | Fichier | Rôle |
+|---+---+---|
+| L1 — Storage | ~mcp/lib/storage/ShardedOrgStorage.js~ | Persistance org-mode shardée |
+| L2 — Moteur | ~mcp/lib/BlackboardEngine.js~ | Logique métier (set/get/query/lock/clear) |
+| L3 — Tools | ~mcp/lib/bb-tools.js~ (container autonome) | Enregistrement des 8 tools ~bb_*~ |
+| L3 — Tools | ~mcp/tools/blackboard.js~ (chorus-mcp interne) | Variante chorus_bb_* (interne webapp) |
+
+*** BlackboardEngine (~mcp/lib/BlackboardEngine.js~)
+
+Moteur générique sans dépendance MCP/Chorus.  Reçoit un ~storage~ (IStorage) par injection.
+
+API publique :
+
+| Méthode | Signature | Effet |
+|---+---+---|
+| ~set~ | ~(key, value, meta)~ | Crée/met à jour un slot. ~meta.session~ requis. Auto-typage. TTL optionnel. |
+| ~get~ | ~(key)~ | Lecture par clé exacte. Retourne ~{ok, slot, expired}~. |
+| ~query~ | ~(filters)~ | Recherche multi-critères (namespace, session, sandbox, ticket, story, tags, type, include_expired, limit). |
+| ~delete~ | ~(key, session)~ | Supprime un slot. Loggué en historique. |
+| ~lock~ | ~(resource, session, ttlMinutes, reason)~ | Verrou non-bloquant. TTL max 480 min. ~expireLocksNow()~ avant chaque opération. |
+| ~unlock~ | ~(resource, session)~ | Seule la session propriétaire peut déverrouiller. |
+| ~snapshot~ | ~(namespace, format)~ | Vue globale : ~total_slots~, ~active_locks~, ~namespaces~, ~active_sessions~, ~recent~ (10 derniers). |
+| ~clear~ | ~(namespace, expiredOnly, session)~ | Purge. ~expiredOnly:false~ requiert ~namespace~ (garde de sécurité). |
+
+Contraintes :
+- Clé obligatoirement de forme ~<namespace>/<subkey>~ (au moins un ~"/~")
+- Namespace ~lock/~ réservé (usage interne engine)
+- Toutes les méthodes retournent ~{ ok, ... }~ — jamais de throw vers l'appelant
+- Ring buffer historique : 200 entrées max (~HISTORY_PREV_MAX = 200~ chars tronqués en ~prev_value~)
+
+*** ShardedOrgStorage (~mcp/lib/storage/ShardedOrgStorage.js~)
+
+Implémente ~IStorage~.  Un fichier org par namespace dans ~BB_ROOT/<project>/~.
+
+Résolution shard :
+
+| Namespace | Fichier shard |
+|---+---|
+| ~ticket/<id>/...~ | ~ticket/<id>.org~ |
+| ~story/<id>/...~ | ~story/<id>.org~ |
+| ~handoff/<from>/...~ | ~handoff/<from>.org~ |
+| ~session/eca-N/...~ | ~sessions.org~ (fichier plat commun) |
+| ~sandbox/<name>/...~ | ~sandbox/<name>.org~ |
+| ~global/...~, ~discovery/...~, … | ~<namespace>.org~ |
+| verrous | ~locks.org~ (séparé, format propre) |
+| historique | ~history.org~ (table org append-only) |
+
+Namespaces à sous-répertoire (~SUB_DIR_NS~) : ~sandbox~, ~ticket~, ~story~, ~handoff~,
+~compliance~, ~alert~, ~review~, ~decision~, ~feed~.
+
+Format org d'un slot :
+#+begin_example
+** ticket/ENG-112/phase
+:PROPERTIES:
+:SESSION:  eca-1
+:TYPE:     json
+:VERSION:  3
+:CREATED:  2026-12-20T14:00:00Z
+:UPDATED:  2026-12-20T15:00:00Z
+:TTL:      nil
+:TAGS:     sandbox:05-building story:S-010
+:END:
+
+#+begin_src json
+{ "current": 2, "status": "implementation" }
+#+end_src
+#+end_example
+
+⚠️ Les fichiers shard ne doivent JAMAIS être édités manuellement (en-tête ~# NE PAS MODIFIER DIRECTEMENT~).
+Toute modification hors MCP peut corrompre le parsing (~_parseShard~ est sensible au format exact).
+
+*** bb-tools.js — 8 tools ~bb_*~ (~mcp/lib/bb-tools.js~)
+
+Version générique du blackboard utilisée par ~blackboard-server.js~.
+L'instance ~BlackboardEngine~ est un singleton lazy (~_engine~) réinitialisable via ~resetEngine()~.
+
+| Tool | Paramètres clés | Description |
+|---+---+---|
+| ~bb_set~ | ~key, value, session, [type, sandbox, ticket, story, tags, ttl_minutes, note]~ | Écriture slot |
+| ~bb_get~ | ~key~ | Lecture par clé exacte |
+| ~bb_query~ | ~[namespace, session, sandbox, ticket, story, tags, type, include_expired, limit]~ | Recherche filtrée |
+| ~bb_delete~ | ~key, session~ | Suppression |
+| ~bb_lock~ | ~resource, session, [ttl_minutes=60, reason]~ | Verrou non-bloquant |
+| ~bb_unlock~ | ~resource, session~ | Libération verrou |
+| ~bb_snapshot~ | ~[namespace, format='summary']~ | Vue globale |
+| ~bb_clear~ | ~session, [namespace, expired_only=true]~ | Purge sélective |
+
+Types de valeur supportés : ~string~ · ~number~ · ~json~ · ~decision~ · ~discovery~ · ~handoff~.
+
+*** blackboard-server.js — container autonome (~mcp/blackboard-server.js~)
+
+Serveur Express indépendant. Exposé sur ~BB_PORT~ (défaut: 3006).
+
+Variables d'environnement :
+
+| Var | Défaut | Usage |
+|---+---+---|
+| ~BB_ROOT~ | ~/chorus/eca/bb~ | Répertoire racine des shards |
+| ~BB_DEFAULT_PROJECT~ | ~chorus~ | Sous-répertoire projet dans ~BB_ROOT~ |
+| ~BB_PORT~ | ~3006~ | Port d'écoute |
+
+Endpoints : ~POST /mcp~ (MCP StreamableHTTP) · ~GET /health~ (statut + tool list).
 
 * auth.js — Credentials & OAuth
 

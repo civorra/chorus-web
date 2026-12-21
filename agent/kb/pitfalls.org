@@ -680,3 +680,65 @@ Les cas les plus graves : PDFs dans ~corpus/sources/~ (plusieurs Mo chacun),
 - ~corpus/sources/~ — originaux (PDF/DOCX/XLSX) depuis la vue Corpus (WEB-060)
 - ~corpus/split/~ — sous-PDFs de ~chorus-pdf --large-doc~ (ENG-104); exclu côté
   corpus panel mais pas encore de ~corpus-files~ avant WEB-072
+
+* P-25 — Blackboard : ~bb_lock~ non-bloquant — ~acquired:false~ ≠ erreur MCP
+
+** Symptom
+Un appel ~bb_lock~ retourne ~{ok:true, acquired:false, locked_by:"eca-N"}~ sans lever
+d'exception — la session ne sait pas qu'elle n'a pas obtenu le verrou si elle n'inspecte
+pas ~acquired~.
+
+** Root cause
+~BlackboardEngine.lock()~ est intentionnellement non-bloquant : il n'attend pas et ne
+retry pas.  Un verrou déjà détenu par une autre session retourne ~ok:true~ (l'appel MCP
+a réussi) mais ~acquired:false~.
+
+** Workaround
+Toujours vérifier ~result.acquired~ après ~bb_lock~ avant de continuer :
+#+begin_example
+if (!result.acquired) {
+  // la ressource est verrouillée par result.locked_by
+  // → attendre, différer, ou signaler à l'opérateur
+}
+#+end_example
+Ne pas confondre ~ok:false~ (erreur technique) avec ~acquired:false~ (verrou occupé).
+
+** Impact if ignored
+La session croit avoir le verrou et modifie la ressource en concurrence avec la session
+propriétaire → incohérence blackboard difficile à diagnostiquer.
+
+* P-26 — Blackboard : namespace ~lock/~ réservé — clé refusée silencieusement
+
+** Symptom
+~bb_set({ key: "lock/something/x", ... })~ retourne ~{ok:false, error:"RESERVED_NAMESPACE"}~
+sans message d'erreur évident dans le log si l'appelant ne le vérifie pas.
+
+** Root cause
+Le namespace ~lock/~ est réservé à l'usage interne de ~BlackboardEngine~ (stockage des
+verrous dans ~ShardedOrgStorage._locksPath~).  Toute clé utilisateur commençant par ~lock/~
+est rejetée par ~_validateKey()~.
+
+** Workaround
+Ne jamais utiliser ~lock/~ comme namespace de données.  Préférer ~ticket/~, ~session/~,
+~story/~, ~global/~ ou tout autre namespace métier.
+
+** Impact if ignored
+Les données ne sont pas écrites, et l'erreur peut passer inaperçue si ~result.ok~ n'est
+pas vérifié explicitement après chaque ~bb_set~.
+
+* P-27 — Blackboard : ~bb_snapshot~ summary n'inclut PAS les valeurs des slots
+
+** Symptom
+~bb_snapshot({ format:"summary" })~ retourne ~{total_slots, namespaces, active_sessions,
+locks, recent}~ — les valeurs des slots sont absentes.  Un ECA qui "lit" le snapshot pour
+récupérer une valeur ne la trouvera pas.
+
+** Root cause
+Le format ~summary~ est conçu pour l'orientation rapide (combien de slots, quelles
+sessions, verrous actifs, 10 derniers changements).  Il ne charge pas les valeurs pour
+rester léger.
+
+** Workaround
+Pour lire une valeur précise : ~bb_get({ key })~.
+Pour lire plusieurs valeurs : ~bb_query({ namespace })~ → chaque slot inclut sa valeur.
+~bb_snapshot~ n'est utile que comme vue de navigation, pas de lecture de données.
