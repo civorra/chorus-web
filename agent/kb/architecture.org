@@ -1,6 +1,6 @@
 #+TITLE: Chorus Web — Architecture
 #+DATE: 2026-11-20
-#+LAST_COMMIT: d015cef — 2026-12-20 (story/S-013 — mcp-blackboard container autonome)
+#+LAST_COMMIT: d015cef — 2026-12-21 (fix: protocole handoff sans adressage nom session)
 #+AUTHOR: ECA KB
 #+DESCRIPTION: Global architecture of chorus-web: stack, module layout, data flows, ECA integration, Perl bridge, auth, Docker.
 
@@ -302,11 +302,29 @@ Toute clé doit respecter ~<namespace>/<subkey>~.  Namespaces courants :
 
 ** Conventions de session
 
-- ~session/eca-N/status~ : ~"working"~ | ~"paused"~
+Les noms de session (`eca-N`) sont attribués **arbitrairement** par ECA à l'ouverture
+de l'onglet Emacs — non prédictibles d'une session à l'autre. Le protocole handoff
+ne repose donc pas sur l'adressage par nom de session destinataire.
+
+Slots de session :
+- ~session/eca-N/status~ : ~"working"~ (ttl 480 min) | ~"paused"~ (ttl 2880 min)
+
+Slots de handoff (3 obligatoires, écrits par la session source) :
 - ~handoff/eca-N/context~ : résumé de ce qui a été fait
-- ~handoff/eca-N/next~ : prochaine action concrète
+  — tags : ~status:pending~ + ~ticket:WEB-NNN~ / ~story:S-NNN~ / ~sandbox:<name>~
+- ~handoff/eca-N/next~ : prochaine action concrète (immédiatement actionnable)
+  — tags : ~status:pending~ + tags métier identiques
 - ~handoff/eca-N/locks~ : ressources verrouillées à reprendre
-- TTL recommandé : ~480 min~ (working) · ~2880 min~ (paused/handoff)
+  — tags : ~status:pending~
+
+Cycle de vie d'un handoff :
+1. Session source écrit les 3 slots avec ~status:pending~
+2. Session destinataire scanne ~bb_query({ namespace:"handoff/" })~ sans filtre ~to:~
+3. Elle filtre les slots ~status:pending~ et choisit les pertinents (ticket, story, sandbox)
+4. Elle marque les repris : ~status:consumed~ + ~consumed_by:eca-M~
+
+⚠️ Ne jamais filtrer par ~tags:["to:eca-N"]~ — le nom de la session destinataire
+est inconnu au moment de l'écriture du handoff.
 
 * Docker deployment
 
