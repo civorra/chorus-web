@@ -162,8 +162,11 @@ services:
       - ${CHORUS_HOME}:/chorus
       # ── Repos montés en volume (remplacent tous les bind-mounts fichier-par-fichier) ──
       # run.pl écrit dans engine/sandboxes/*/workspace/ → accès RW requis sur engine.
-      - ${CHORUS_ENGINE_HOME:-${CHORUS_HOME}/engine}:/chorus/engine
-      - ${CHORUS_WEB_HOME:-${CHORUS_HOME}/web}:/chorus/web
+      # ⛔ Pas de fallback imbriqué (${VAR:-${AUTRE}/sub}) : Docker Compose ne supporte
+      # pas la substitution imbriquée — créerait des dossiers parasites nommés "engine}"
+      # si CHORUS_ENGINE_HOME est absent. Ces variables sont OBLIGATOIRES dans .env.
+      - ${CHORUS_ENGINE_HOME}:/chorus/engine
+      - ${CHORUS_WEB_HOME}:/chorus/web
       # Volume nommé pour node_modules : empêche le montage /chorus/web de
       # masquer les dépendances npm installées au démarrage via l'entrypoint.
       # Premier `compose up` : vide → npm install le remplit (~30s).
