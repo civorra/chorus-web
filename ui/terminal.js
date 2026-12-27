@@ -59,7 +59,8 @@ function filterReport(status) {
     // mais affiché avec un badge "Non évalué" distinct.
     const show = status === 'ALL'
       || rowStatus === status
-      || (status === 'A_CONFIRMER' && rowStatus === 'UNPROCESSED');
+      || (status === 'A_CONFIRMER' && rowStatus === 'UNPROCESSED')
+      || (status === 'A_CONFIRMER' && rowStatus === 'NON_CONTROLE'); // ENG-119
     tr.style.display = show ? '' : 'none';
     if (show) visible++;
   });
@@ -67,12 +68,14 @@ function filterReport(status) {
 }
 
 function updateRvFooter(rows) {
-  const conf   = rows.filter(r => r.status === 'CONFORME').length;
-  const nonc   = rows.filter(r => r.status === 'NON_CONFORME').length;
-  const pend   = rows.filter(r => r.status === 'A_CONFIRMER').length;
-  const unproc = rows.filter(r => r.status === 'UNPROCESSED').length;
+  const conf      = rows.filter(r => r.status === 'CONFORME').length;
+  const nonc      = rows.filter(r => r.status === 'NON_CONFORME').length;
+  const pend      = rows.filter(r => r.status === 'A_CONFIRMER').length;
+  const unproc    = rows.filter(r => r.status === 'UNPROCESSED').length;
+  const nonctrl   = rows.filter(r => r.status === 'NON_CONTROLE').length; // ENG-119
   document.getElementById('rv-footer-stats').textContent =
     `${conf} CONFORME · ${nonc} NON_CONFORME · ${pend} À confirmer`
+    + (nonctrl ? ` · ${nonctrl} ⬜ non évalué${nonctrl > 1 ? 's' : ''} (NON_CONTROLE)` : '')
     + (unproc ? ` · ${unproc} non évalué${unproc > 1 ? 's' : ''} (frame contextuel)` : '')
     + ` · ${rows.length} total`;
 }
