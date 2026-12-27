@@ -222,6 +222,22 @@ function renderProjectPage(proj, entLabel) {
     aConfSub.textContent    = 'Lancer ▶ Pipeline';
   }
 
+  // KPI "Non évalués" — NON_CONTROLE (ENG-119 / WEB-077)
+  const nNC       = proj.nonControle ?? null;
+  const ncEl      = document.getElementById('pv-kpi-noncontrole');
+  const ncSub     = document.getElementById('pv-kpi-noncontrole-sub');
+  if (ncEl) {
+    if (nNC != null) {
+      ncEl.textContent   = nNC || '0';
+      ncEl.style.color   = nNC > 0 ? 'var(--text-secondary)' : 'var(--success)';
+      ncSub.textContent  = nNC === 0 ? 'aucun ✓' : `aucune règle applicable`;
+    } else {
+      ncEl.textContent   = '0';
+      ncEl.style.color   = 'var(--text-muted)';
+      ncSub.textContent  = 'Lancer ▶ Pipeline';
+    }
+  }
+
   // KPI "Dernier run" — date + verdict SOLVED/FAILED — [0] = most recent (sorted desc)
   const kpiLastRun = runReports[0];
   if (kpiLastRun) {
