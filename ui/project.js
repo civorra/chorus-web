@@ -256,8 +256,11 @@ function renderProjectPage(proj, entLabel) {
     let rateDetail  = '';
     const hasIndividualCounts = (proj.nonConformes != null || proj.aConfirmer != null);
     if (hasIndividualCounts) {
+      // ENG-120 : utiliser reportData.conformes directement pour le taux (pas de back-calcul)
+      const conformeForRate = proj.reportData?.conformes
+        ?? ((proj.frames ?? 0) - (proj.nonConformes ?? 0) - (proj.aConfirmer ?? 0) - (proj.nonControle ?? 0));
       const { rate, evaluated, displayed } = computeConformityRate({
-        conforme:     (proj.frames ?? 0) - (proj.nonConformes ?? 0) - (proj.aConfirmer ?? 0) - (proj.nonControle ?? 0),
+        conforme:     conformeForRate,
         non_conforme: proj.nonConformes  ?? 0,
         a_confirmer:  proj.aConfirmer    ?? 0,
         non_controle: proj.nonControle   ?? 0,
@@ -278,7 +281,9 @@ function renderProjectPage(proj, entLabel) {
     // Build 4-category breakdown if individual counts are available
     let fourCats = '';
     if (hasIndividualCounts) {
-      const nConf    = (proj.frames ?? 0) - (proj.nonConformes ?? 0) - (proj.aConfirmer ?? 0) - (proj.nonControle ?? 0);
+      // ENG-120 : utiliser les valeurs directes depuis reportData (pas de back-calcul)
+      // Note: nAConf peut chevaucher nConf/nNonConf (_a_confirmer s'applique aux deux)
+      const nConf    = proj.reportData?.conformes  ?? (proj.frames ?? 0) - (proj.nonConformes ?? 0) - (proj.aConfirmer ?? 0) - (proj.nonControle ?? 0);
       const nNonConf = proj.nonConformes ?? 0;
       const nAConf   = proj.aConfirmer   ?? 0;
       const nNC      = proj.nonControle  ?? 0;
