@@ -44,7 +44,7 @@ function runCompleteReportFromModal() {
 function filterReport(status) {
   _rvCurrentFilter = status;
   // Update buttons
-  const btnMap = { ALL:'rv-f-all', CONFORME:'rv-f-conforme', NON_CONFORME:'rv-f-nonconf', A_CONFIRMER:'rv-f-aconfirm' };
+  const btnMap = { ALL:'rv-f-all', CONFORME:'rv-f-conforme', NON_CONFORME:'rv-f-nonconf', A_CONFIRMER:'rv-f-aconfirm', NON_CONTROLE:'rv-f-nonctrl' };
   Object.entries(btnMap).forEach(([s, id]) => {
     const btn = document.getElementById(id);
     if (btn) btn.classList.toggle('active', s === status);
@@ -60,6 +60,7 @@ function filterReport(status) {
     const show = status === 'ALL'
       || rowStatus === status
       || (status === 'A_CONFIRMER' && rowStatus === 'UNPROCESSED');
+      // NON_CONTROLE a désormais son propre filtre ⬜ — plus groupé dans A_CONFIRMER
     tr.style.display = show ? '' : 'none';
     if (show) visible++;
   });
@@ -67,12 +68,17 @@ function filterReport(status) {
 }
 
 function updateRvFooter(rows) {
-  const conf   = rows.filter(r => r.status === 'CONFORME').length;
-  const nonc   = rows.filter(r => r.status === 'NON_CONFORME').length;
-  const pend   = rows.filter(r => r.status === 'A_CONFIRMER').length;
-  const unproc = rows.filter(r => r.status === 'UNPROCESSED').length;
+  const conf      = rows.filter(r => r.status === 'CONFORME').length;
+  const nonc      = rows.filter(r => r.status === 'NON_CONFORME').length;
+  const pend      = rows.filter(r => r.status === 'A_CONFIRMER').length;
+  const unproc    = rows.filter(r => r.status === 'UNPROCESSED').length;
+  const nonctrl   = rows.filter(r => r.status === 'NON_CONTROLE').length; // ENG-119
+  // Afficher/masquer le bouton filtre ⬜ selon présence d'éléments NON_CONTROLE
+  const btnNonCtrl = document.getElementById('rv-f-nonctrl');
+  if (btnNonCtrl) btnNonCtrl.style.display = nonctrl > 0 ? '' : 'none';
   document.getElementById('rv-footer-stats').textContent =
     `${conf} CONFORME · ${nonc} NON_CONFORME · ${pend} À confirmer`
+    + (nonctrl ? ` · ${nonctrl} ⬜ non évalué${nonctrl > 1 ? 's' : ''} (NON_CONTROLE)` : '')
     + (unproc ? ` · ${unproc} non évalué${unproc > 1 ? 's' : ''} (frame contextuel)` : '')
     + ` · ${rows.length} total`;
 }

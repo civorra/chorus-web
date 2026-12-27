@@ -333,6 +333,7 @@ router.post('/sandboxes/:sbId/entities/:entityId/projects/:projId/run', (req, re
             totalFrames:  json.n_total ?? 0,
             conformes:    json.n_conforme ?? 0,
             nonConformes: json.n_non_conforme ?? 0,
+            nonControle:  json.n_non_controle ?? 0,   // ENG-119
             aConfirmer:   json.n_incertain ?? 0,
             norm: null,
             date: (json.generated_at || '').slice(0, 10) || null,

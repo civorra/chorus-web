@@ -229,6 +229,11 @@
             <div class="pv-kpi-value kpi-value" id="pv-kpi-aconfirmer" style="color:var(--warn)">—</div>
             <div class="pv-kpi-sub" id="pv-kpi-aconfirmer-sub"></div>
           </div>
+          <div class="pv-kpi pv-kpi-clickable" onclick="pvKpiOpenReport('NON_CONTROLE')" title="Ouvrir le dernier rapport — filtre Non évalués (aucune règle applicable)">
+            <div class="pv-kpi-label">Non évalués</div>
+            <div class="pv-kpi-value kpi-value" id="pv-kpi-noncontrole" style="color:var(--text-muted)">—</div>
+            <div class="pv-kpi-sub" id="pv-kpi-noncontrole-sub"></div>
+          </div>
           <div class="pv-kpi">
             <div class="pv-kpi-label">Dernier run</div>
             <div class="pv-kpi-value kpi-value" id="pv-kpi-lastrun" style="color:var(--text-secondary)">—</div>
@@ -571,6 +576,7 @@
       <button class="rv-filter-btn f-conforme" id="rv-f-conforme" onclick="filterReport('CONFORME')">✅ CONFORME</button>
       <button class="rv-filter-btn f-nonconf" id="rv-f-nonconf" onclick="filterReport('NON_CONFORME')">❌ NON_CONFORME</button>
       <button class="rv-filter-btn f-aconfirm" id="rv-f-aconfirm" onclick="filterReport('A_CONFIRMER')">⚠ À confirmer</button>
+      <button class="rv-filter-btn f-nonctrl" id="rv-f-nonctrl" onclick="filterReport('NON_CONTROLE')" style="display:none">⬜ Non évalués</button>
       <span class="rv-count" id="rv-count"></span>
     </div>
     <!-- Table -->

@@ -257,13 +257,17 @@ function scanFlatProject(entityPath, slug, jsonFile, runReportIndex) {
     const _NONCONF_VALS = new Set(['NON_CONFORME','NO','FAILED',0]);
     const _aConfirmer   = (j.elements || []).filter(e =>
       e.a_confirmer ||
-      (!_CONF_VALS.has(e.verdict) && !_NONCONF_VALS.has(e.verdict))
+      // Unrecognised verdicts (UNKNOWN, null…) → uncertain
+      // ENG-119: exclude NON_CONTROLE — it has its own counter
+      (!_CONF_VALS.has(e.verdict) && !_NONCONF_VALS.has(e.verdict) && e.verdict !== 'NON_CONTROLE')
     ).length;
     reportData = {
       verdict:      j.pipeline_solved ? 'SOLVED' : 'FAILED',
       totalFrames:  j.n_total ?? 0,
       conformes:    j.n_conforme ?? 0,
       nonConformes: j.n_non_conforme ?? 0,
+      nonControle:  j.n_non_controle ?? 0,   // ENG-119 / WEB-077
+      nEvaluated:   j.n_evaluated ?? null,    // ENG-120 — corrigé dénominateur
       aConfirmer:   _aConfirmer,
       avgConf:      null,
       norm:         null,
@@ -418,9 +422,12 @@ function scanFlatProject(entityPath, slug, jsonFile, runReportIndex) {
     // (éléments extraits à l'import). Après chorus-check : totalFrames prend
     // le dessus (frames passées par le pipeline de conformité).
     frames:      reportData?.totalFrames || importedElementsCount || 0,
-    compliance:  reportData ? Math.round(
-      ((reportData.conformes || 0) / Math.max(reportData.totalFrames || 1, 1)) * 100
-    ) : null,
+    compliance:  reportData ? (() => {
+      // ENG-120 : taux corrigé — utiliser n_evaluated (exclut NON_CONTROLE)
+      const denom = reportData.nEvaluated
+        ?? ((reportData.conformes || 0) + (reportData.nonConformes || 0) + (reportData.aConfirmer || 0));
+      return denom > 0 ? Math.round(100 * (reportData.conformes || 0) / denom) : 0;
+    })() : null,
     verdict:     reportData?.verdict || null,
     reportFile,
     reportData,
@@ -487,9 +494,12 @@ function scanNestedProject(entityPath, projId) {
     reportPath: repDir,
     state:      hasFrames ? 'imported' : 'available',
     frames:     reportData?.totalFrames || frames || 0,
-    compliance: reportData ? Math.round(
-      ((reportData.conformes || 0) / Math.max(reportData.totalFrames || 1, 1)) * 100
-    ) : null,
+    compliance: reportData ? (() => {
+      // ENG-120 : taux corrigé — utiliser n_evaluated (exclut NON_CONTROLE)
+      const denom = reportData.nEvaluated
+        ?? ((reportData.conformes || 0) + (reportData.nonConformes || 0) + (reportData.aConfirmer || 0));
+      return denom > 0 ? Math.round(100 * (reportData.conformes || 0) / denom) : 0;
+    })() : null,
     verdict:    reportData?.verdict || null,
     reportFile: reportFile || null,
     reportData: reportData || null,

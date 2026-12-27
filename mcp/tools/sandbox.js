@@ -262,11 +262,12 @@ function registerRunReportTool(srv) {
         const data = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
 
         // Résumé des verdicts agrégés
-        let total_conforme = 0, total_non_conforme = 0, total_unprocessed = 0;
+        let total_conforme = 0, total_non_conforme = 0, total_non_controle = 0, total_unprocessed = 0;
         for (const f of (data.files || [])) {
-          total_conforme     += f.conforme      || 0;
-          total_non_conforme += f.non_conforme  || 0;
-          total_unprocessed  += f.unprocessed   || 0;
+          total_conforme      += f.conforme      || 0;
+          total_non_conforme  += f.non_conforme  || 0;
+          total_non_controle  += f.non_controle  || 0;  // ENG-119
+          total_unprocessed   += f.unprocessed   || 0;
         }
 
         return { content: [{ type: 'text', text: JSON.stringify({
@@ -279,7 +280,7 @@ function registerRunReportTool(srv) {
           overall_total:       data.overall_total ?? null,
           rule_trace_gaps:     data.rule_trace_gaps ?? null,
           files:               data.files || [],
-          summary: { total_conforme, total_non_conforme, total_unprocessed },
+          summary: { total_conforme, total_non_conforme, total_non_controle, total_unprocessed },
         }) }] };
       } catch (err) {
         ok = false; errorCode = err instanceof SyntaxError ? 'INVALID_JSON' : 'ERROR';
