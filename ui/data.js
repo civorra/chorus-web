@@ -457,6 +457,7 @@ function buildSandboxEntry(sb, iconIndex) {
       state: p.state,
       compliance: p.compliance,
       nonConformes: p.reportData?.nonConformes ?? null,
+      nonControle:  p.reportData?.nonControle  ?? null,  // ENG-119
       aConfirmer:   p.reportData?.aConfirmer   ?? null,
       lastRun:    p.reportData?.date || null,
       importDate: (p.imports && p.imports.length)

@@ -1328,9 +1328,12 @@ function rowsFromRunReport(data) {
         ? 'CONFORME'
         : NON_CONFORME_VALUES.includes(e.verdict)
           ? 'NON_CONFORME'
-          : e.verdict === '(unprocessed)' ? 'UNPROCESSED' : 'A_CONFIRMER';
-          // UNPROCESSED = frame contextuel (ex: type erp, ouvrage) — non évalué structurellement
-          // A_CONFIRMER = _a_confirmer:true ou verdict inconnu — incertitude métier réelle
+          : e.verdict === 'NON_CONTROLE' ? 'NON_CONTROLE'   // ENG-119 — aucune règle applicable
+          : e.verdict === '(unprocessed)' ? 'UNPROCESSED'    // legacy (pre-ENG-119)
+          : 'A_CONFIRMER';
+          // NON_CONTROLE = aucune règle applicable (ENG-119) — non-conformité non établie
+          // UNPROCESSED  = frame contextuel (ex: type erp, ouvrage) — non évalué structurellement
+          // A_CONFIRMER  = _a_confirmer:true ou verdict inconnu — incertitude métier réelle
     const chain = Array.isArray(e._rule_trace) && e._rule_trace.length
       ? e._rule_trace.map(t => t.rule_id).join(' → ')
       : '—';
@@ -1417,8 +1420,8 @@ async function openReportView(reportInfo, ctx, initialFilter = 'ALL') {
   tbody.innerHTML = rows.map(r => `
     <tr data-status="${r.status}">
       <td><code class="mono" style="font-size:11px;color:var(--accent)">${r.ref}</code></td>
-      <td style="color:var(--text-primary)">${r.label}${(r.status==='A_CONFIRMER'||r.status==='UNPROCESSED') && r.rawVerdict && r.rawVerdict!=='CONFORME' && r.rawVerdict!=='NON_CONFORME' ? ` <span style="color:var(--text-muted);font-size:10px">(${r.rawVerdict})</span>` : ''}</td>
-      <td><span class="rv-badge ${r.status}">${{CONFORME:'CONFORME',NON_CONFORME:'NON CONFORME',A_CONFIRMER:'À confirmer',UNPROCESSED:'Non évalué'}[r.status]||r.status}</span></td>
+      <td style="color:var(--text-primary)">${r.label}${(r.status==='A_CONFIRMER'||r.status==='UNPROCESSED'||r.status==='NON_CONTROLE') && r.rawVerdict && r.rawVerdict!=='CONFORME' && r.rawVerdict!=='NON_CONFORME' ? ` <span style="color:var(--text-muted);font-size:10px">(${r.rawVerdict})</span>` : ''}</td>
+      <td><span class="rv-badge ${r.status}">${{CONFORME:'CONFORME',NON_CONFORME:'NON CONFORME',A_CONFIRMER:'À confirmer',UNPROCESSED:'Non évalué',NON_CONTROLE:'⬜ Non évalué'}[r.status]||r.status}</span></td>
       <td style="font-size:11px;color:var(--text-secondary);max-width:280px">${r.motif}${r.caveat ? `<br><span style="color:var(--text-muted);font-style:italic" title="Réserve non bloquante — n'affecte pas le verdict CONFORME">⚠️ ${r.caveat}</span>` : ''}</td>
       <td><span style="font-size:10px;color:var(--text-muted);font-family:'JetBrains Mono',monospace">${r.source}</span></td>
     </tr>`

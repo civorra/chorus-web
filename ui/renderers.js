@@ -4,6 +4,36 @@ function escapeHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
+// ── Verdict display helpers (ENG-119 / WEB-077) ───────────────────────────
+
+/**
+ * Returns the icon for a run-report element verdict.
+ * @param {string} verdict — 'CONFORME' | 'NON_CONFORME' | 'NON_CONTROLE' | other
+ * @returns {string} emoji icon
+ */
+function elementVerdictIcon(verdict) {
+  switch (verdict) {
+    case 'CONFORME':     return '✅';
+    case 'NON_CONFORME': return '❌';
+    case 'NON_CONTROLE': return '⬜';
+    default:             return '⬜'; // unknown → neutral (defensive guard)
+  }
+}
+
+/**
+ * Returns the human-readable label for a run-report element verdict.
+ * @param {string} verdict — 'CONFORME' | 'NON_CONFORME' | 'NON_CONTROLE' | other
+ * @returns {string} label
+ */
+function elementVerdictLabel(verdict) {
+  switch (verdict) {
+    case 'CONFORME':     return 'Conforme';
+    case 'NON_CONFORME': return 'Non conforme';
+    case 'NON_CONTROLE': return 'Non évalué';
+    default:             return `⬜ Inconnu (${verdict})`; // defensive guard
+  }
+}
+
 /** Compact report count label: "1 run" or "1 run · 13 analyses" */
 function reportCountLabel(reports) {
   const reps = reports || [];
