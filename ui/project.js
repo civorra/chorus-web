@@ -222,8 +222,8 @@ function renderProjectPage(proj, entLabel) {
     aConfSub.textContent    = 'Lancer ▶ Pipeline';
   }
 
-  // KPI "Dernier run" — date + verdict SOLVED/FAILED
-  const kpiLastRun = runReports[runReports.length - 1];
+  // KPI "Dernier run" — date + verdict SOLVED/FAILED — [0] = most recent (sorted desc)
+  const kpiLastRun = runReports[0];
   if (kpiLastRun) {
     const isSolved   = (kpiLastRun.desc || '').toUpperCase().includes('SOLVED');
     const verdictLbl = isSolved ? 'SOLVED' : 'FAILED';
@@ -330,9 +330,11 @@ function renderProjectPage(proj, entLabel) {
 
   apercuHtml += `<div class="pv-panel"><div class="pv-panel-title">Dernier run</div>`;
   if (proj.lastRun || lastRunReport) {
-    const conform = (proj.compliance != null && proj.frames)
-      ? Math.round(proj.compliance / 100 * proj.frames)
-      : null;
+    // ENG-120: utiliser reportData.conformes directement (pas de back-calcul depuis %)
+    const conform = proj.reportData?.conformes
+      ?? (proj.compliance != null && proj.frames
+          ? Math.round(proj.compliance / 100 * proj.frames)
+          : null);
     apercuHtml += `<div class="pv-last-import">
       <div class="pv-li-row">
         <span class="pv-li-key">Date</span>
@@ -344,7 +346,7 @@ function renderProjectPage(proj, entLabel) {
       </div>` : ''}
       ${conform != null ? `<div class="pv-li-row">
         <span class="pv-li-key">Conformes</span>
-        <span class="pv-li-val">${conform} / ${proj.frames} frames</span>
+        <span class="pv-li-val">${conform} / ${proj.reportData?.nEvaluated ?? proj.frames} ${proj.reportData?.nEvaluated != null ? 'évalués' : 'frames'}</span>
       </div>` : ''}
       ${proj.compliance != null ? `<div class="pv-li-row">
         <span class="pv-li-key">Score</span>

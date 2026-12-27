@@ -380,7 +380,8 @@ function buildSandboxEntry(sb, iconIndex) {
         : null;
       return {
         icon:  '📋', kind: 'run', label: fname || p.reportFile,
-        desc:  `${rdata.pipeline_solved ? 'SOLVED' : (p.verdict || '?')} · ${rdata.n_conforme ?? p.reportData?.conformes ?? 0}/${rdata.n_total ?? p.frames ?? 0} CONFORMES`,
+        // ENG-120: utiliser n_evaluated (dénominateur corrigé) quand disponible
+        desc:  `${rdata.pipeline_solved ? 'SOLVED' : (p.verdict || '?')} · ${rdata.n_conforme ?? p.reportData?.conformes ?? 0}/${rdata.n_evaluated ?? rdata.n_total ?? p.frames ?? 0} CONFORMES`,
         path:  relPath ? `sandboxes/${sb.id}/workspace/${e.id}/${relPath}` : '',
         date:  (rdata.generated_at || p.reportData?.date || '').slice(0,10) || new Date().toISOString().slice(0,10),
         dateTime: rdata.generated_at || p.reportData?.date || null,
