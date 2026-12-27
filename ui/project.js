@@ -248,23 +248,59 @@ function renderProjectPage(proj, entLabel) {
   // ── Tab Overview ─────────────────────────────────────────────
   let apercuHtml = '';
 
-  // Compliance bar
+  // Compliance bar — ENG-120: taux corrigé 4 catégories
   if (proj.compliance != null) {
-    const conform = Math.round(proj.compliance / 100 * (proj.frames || 0));
-    const _compFailed = proj.verdict === 'FAILED';
+    // Use corrected formula if individual counts are available (new run-reports)
+    // Otherwise fall back to proj.compliance (old run-reports or scan without individual counts)
+    let displayRate = proj.compliance;
+    let rateDetail  = '';
+    const hasIndividualCounts = (proj.nonConformes != null || proj.aConfirmer != null);
+    if (hasIndividualCounts) {
+      const { rate, evaluated, displayed } = computeConformityRate({
+        conforme:     (proj.frames ?? 0) - (proj.nonConformes ?? 0) - (proj.aConfirmer ?? 0) - (proj.nonControle ?? 0),
+        non_conforme: proj.nonConformes  ?? 0,
+        a_confirmer:  proj.aConfirmer    ?? 0,
+        non_controle: proj.nonControle   ?? 0,
+      });
+      if (rate != null) {
+        displayRate = rate;
+        rateDetail  = ` (${Math.round(rate / 100 * evaluated)}/${evaluated} évalués)`;
+      }
+    } else {
+      const conform = Math.round(proj.compliance / 100 * (proj.frames || 0));
+      rateDetail = ` · ${conform} / ${proj.frames || '?'} frames conformes`;
+    }
+    const _compFailed  = proj.verdict === 'FAILED';
     const _failedBadge = _compFailed
       ? `<span style="font-size:10px;background:var(--error,#EF4444);color:#fff;border-radius:3px;padding:1px 6px;margin-left:6px;vertical-align:middle;font-family:'JetBrains Mono',monospace">⚠ run FAILED</span>`
       : '';
+
+    // Build 4-category breakdown if individual counts are available
+    let fourCats = '';
+    if (hasIndividualCounts) {
+      const nConf    = (proj.frames ?? 0) - (proj.nonConformes ?? 0) - (proj.aConfirmer ?? 0) - (proj.nonControle ?? 0);
+      const nNonConf = proj.nonConformes ?? 0;
+      const nAConf   = proj.aConfirmer   ?? 0;
+      const nNC      = proj.nonControle  ?? 0;
+      fourCats = `<div style="font-size:11px;color:var(--text-secondary);margin-top:4px;display:flex;gap:12px;flex-wrap:wrap">` +
+        `<span>✅ ${nConf > 0 ? nConf : '0'} conformes</span>` +
+        (nNonConf > 0 ? `<span style="color:var(--error)">❌ ${nNonConf} non conformes</span>` : '') +
+        (nAConf   > 0 ? `<span style="color:var(--warn)">⚠️ ${nAConf} sous réserve</span>` : '') +
+        (nNC      > 0 ? `<span style="color:var(--text-muted)">⬜ ${nNC} non évalués</span>` : '') +
+        `</div>`;
+    }
+
     apercuHtml += `
       <div class="pv-comp-bar-wrap">
         <div class="pv-comp-bar-label">
-          <span class="pv-comp-pct" style="color:${compColor}">${proj.compliance}%</span>
+          <span class="pv-comp-pct" style="color:${compColor}">${displayRate}%</span>
           ${_failedBadge}
-          <span class="pv-comp-detail">${conform} / ${proj.frames || '?'} frames conformes · last run ${proj.lastRun || '—'}</span>
+          <span class="pv-comp-detail">${rateDetail} · last run ${proj.lastRun || '—'}</span>
         </div>
         <div class="pv-comp-bar"${_compFailed ? ' style="opacity:0.45"' : ''}>
-          <div class="bar" style="width:${proj.compliance}%;background:${compColor}"></div>
+          <div class="bar" style="width:${Math.min(displayRate, 100)}%;background:${compColor}"></div>
         </div>
+        ${fourCats}
       </div>`;
   } else {
     apercuHtml += `<div class="pv-comp-bar-wrap"><div class="pv-empty">Aucune analyse de conformité disponible — lancez le pipeline.</div></div>`;

@@ -1413,8 +1413,16 @@ async function openReportView(reportInfo, ctx, initialFilter = 'ALL') {
   document.getElementById('rv-verdict-badge').className = `rv-badge ${isSolved ? 'CONFORME' : 'NON_CONFORME'}`;
   document.getElementById('rv-frames').textContent = `${data.n_total ?? '—'} éléments`;
   document.getElementById('rv-date').textContent = (data.generated_at || '').replace('T', ' ').slice(0, 19) || '—';
-  const tauxConf = data.n_total ? Math.round((data.n_conforme / data.n_total) * 100) : 0;
-  document.getElementById('rv-avg-conf').textContent = `${tauxConf}%`;
+  // ENG-120: taux corrigé — NON_CONTROLE exclu du dénominateur
+  const { rate: tauxConf, evaluated: nEvaluated, displayed: tauxDisplay } = computeConformityRate({
+    conforme:    data.n_conforme    ?? 0,
+    non_conforme: data.n_non_conforme ?? 0,
+    a_confirmer: data.n_incertain   ?? 0,
+    non_controle: data.n_non_controle ?? 0,
+  });
+  document.getElementById('rv-avg-conf').textContent = tauxConf != null
+    ? `${tauxConf}% (${data.n_conforme}/${nEvaluated})`
+    : 'N/A';
 
   const rows = rowsFromRunReport(data);
   tbody.innerHTML = rows.map(r => `
