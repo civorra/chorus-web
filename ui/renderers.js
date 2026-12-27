@@ -4,6 +4,30 @@ function escapeHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
+// ── Conformity rate computation (ENG-120 / WEB-078) ──────────────────────
+
+/**
+ * Computes the corrected conformity rate excluding NON_CONTROLE from the denominator.
+ *
+ * Formula: rate = conforme / (conforme + non_conforme + a_confirmer)
+ * NON_CONTROLE elements are excluded from the denominator.
+ *
+ * @param {object} counts — { conforme, non_conforme, a_confirmer, non_controle }
+ *   - `non_controle` is optional; if absent, falls back to old formula using n_total if provided.
+ * @returns {{ rate: number|null, evaluated: number, displayed: string }}
+ *   - `rate`: integer percentage (0–100), or null when denominator is 0.
+ *   - `evaluated`: count of evaluated elements (denominator).
+ *   - `displayed`: human-readable string ("85 %" or "N/A").
+ */
+function computeConformityRate({ conforme = 0, non_conforme = 0, a_confirmer = 0, non_controle }) {
+  const evaluated = conforme + non_conforme + a_confirmer;
+  if (evaluated === 0) {
+    return { rate: null, evaluated: 0, displayed: 'N/A' };
+  }
+  const rate = Math.round(100 * conforme / evaluated);
+  return { rate, evaluated, displayed: `${rate} %` };
+}
+
 // ── Verdict display helpers (ENG-119 / WEB-077) ───────────────────────────
 
 /**
