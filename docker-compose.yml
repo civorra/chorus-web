@@ -272,6 +272,16 @@ services:
       - ${CHORUS_HOME}:/chorus
     ports:
       - "3006:3006"           # exposé hôte pour sessions Emacs-ECA
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -sf --max-time 5
+          http://localhost:3006/health | grep -q '"ok":true'
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
 
 volumes:

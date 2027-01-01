@@ -20,21 +20,24 @@ const { logToolCall }        = require('../logger');
 const BB_ROOT    = () => process.env.BB_ROOT            || '/chorus/eca/bb';
 const BB_PROJECT = () => process.env.BB_DEFAULT_PROJECT || 'chorus';
 
-let _engine = null;
+let _engine    = null;
+let _engineKey = null;   // "<bb_root>|<bb_project>" — détecte les changements env
 
 function engine() {
-  if (!_engine) {
+  const key = `${BB_ROOT()}|${BB_PROJECT()}`;
+  if (!_engine || _engineKey !== key) {
     _engine = new BlackboardEngine({
       storage: new ShardedOrgStorage({
         bbDir: path.join(BB_ROOT(), BB_PROJECT()),
         atomicWrite,
       }),
     });
+    _engineKey = key;
   }
   return _engine;
 }
 
-function resetEngine() { _engine = null; }
+function resetEngine() { _engine = null; _engineKey = null; }
 
 function ok(result) {
   return { content: [{ type: 'text', text: JSON.stringify(result) }] };

@@ -40,6 +40,7 @@ class BlackboardEngine {
     if (!storage) throw new Error('BlackboardEngine: storage is required');
     this._storage     = storage;
     this._historySize = historySize;
+    this._mutex       = new Map(); // sérialisation par clé (set / delete)
   }
 
   // ── Utilitaires privés ────────────────────────────────────────────────
@@ -84,6 +85,33 @@ class BlackboardEngine {
     return s.length > HISTORY_PREV_MAX ? s.slice(0, HISTORY_PREV_MAX) + '…' : s;
   }
 
+  /**
+   * Sérialise les accès concurrents sur une même clé.
+   *
+   * Protège la séquence getSlot → [yield microtask] → setSlot/deleteSlot
+   * contre une interférence d'une autre requête entre les deux awaits.
+   * Node.js est mono-thread mais les `await` créent des points de suspension
+   * dans la file des microtasks où une autre requête peut s'intercaler.
+   *
+   * Pattern : chaîne de Promises par clé. Chaque opération attend la fin
+   * de la précédente avant de s'exécuter. La Map est purgée automatiquement
+   * dès qu'aucune opération n'est en attente sur la clé.
+   *
+   * @param {string}   key
+   * @param {Function} fn  — () => Promise<any>
+   * @returns {Promise<any>}
+   */
+  _exclusive(key, fn) {
+    const prev   = this._mutex.get(key) ?? Promise.resolve();
+    const next   = prev.then(() => fn(), () => fn()); // toujours exécuter fn
+    const silent = next.then(() => {}, () => {});     // chaîne silencieuse
+    this._mutex.set(key, silent);
+    silent.then(() => {
+      if (this._mutex.get(key) === silent) this._mutex.delete(key);
+    });
+    return next;
+  }
+
   async _history(op, key, session, prevValue = null) {
     try {
       await this._storage.appendHistory({
@@ -108,15 +136,19 @@ class BlackboardEngine {
    * @returns {{ ok, key, upserted, version, previous_version }}
    */
   async set(key, value, meta = {}) {
+    // Validation rapide hors mutex (pas de dépendance état partagé)
+    const kv = this._validateKey(key);
+    if (!kv.valid) return { ok: false, error: kv.error, message: kv.message };
+    if (!meta.session)
+      return { ok: false, error: 'MISSING_SESSION', message: 'session is required' };
+    if (value === undefined || value === null)
+      return { ok: false, error: 'MISSING_VALUE', message: 'value is required' };
+
+    return this._exclusive(key, () => this._doSet(key, value, meta));
+  }
+
+  async _doSet(key, value, meta) {
     try {
-      const kv = this._validateKey(key);
-      if (!kv.valid) return { ok: false, error: kv.error, message: kv.message };
-
-      if (!meta.session)
-        return { ok: false, error: 'MISSING_SESSION', message: 'session is required' };
-      if (value === undefined || value === null)
-        return { ok: false, error: 'MISSING_VALUE',   message: 'value is required' };
-
       const now  = this._now();
       const prev = await this._storage.getSlot(key);
 
@@ -195,11 +227,15 @@ class BlackboardEngine {
    * @returns {{ ok, key, deleted }}
    */
   async delete(key, session) {
-    try {
-      const kv = this._validateKey(key);
-      if (!kv.valid) return { ok: false, error: kv.error, message: kv.message };
-      if (!session)  return { ok: false, error: 'MISSING_SESSION' };
+    const kv = this._validateKey(key);
+    if (!kv.valid) return { ok: false, error: kv.error, message: kv.message };
+    if (!session)  return { ok: false, error: 'MISSING_SESSION' };
 
+    return this._exclusive(key, () => this._doDelete(key, session));
+  }
+
+  async _doDelete(key, session) {
+    try {
       const existing = await this._storage.getSlot(key);
       if (!existing) return { ok: true, key, deleted: false, error: 'NOT_FOUND' };
 

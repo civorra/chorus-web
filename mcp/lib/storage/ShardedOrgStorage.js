@@ -53,14 +53,17 @@ class ShardedOrgStorage {
 
   /**
    * @param {object} opts
-   * @param {string}   opts.bbDir       — chemin absolu du répertoire BB du projet
-   * @param {function} opts.atomicWrite — atomicWrite(filePath, content) depuis guards.js
+   * @param {string}   opts.bbDir            — chemin absolu du répertoire BB du projet
+   * @param {function} opts.atomicWrite       — atomicWrite(filePath, content) depuis guards.js
+   * @param {number}   [opts.historyFlushSize=10] — nb d'entrées accumulées avant flush disque
    */
-  constructor({ bbDir, atomicWrite }) {
+  constructor({ bbDir, atomicWrite, historyFlushSize = 10 }) {
     if (!bbDir)       throw new Error('ShardedOrgStorage: bbDir is required');
     if (!atomicWrite) throw new Error('ShardedOrgStorage: atomicWrite is required');
-    this._bbDir  = bbDir;
-    this._atomic = atomicWrite;
+    this._bbDir            = bbDir;
+    this._atomic           = atomicWrite;
+    this._historyBuffer    = [];          // entrées en attente de flush
+    this._historyFlushSize = historyFlushSize;
   }
 
   // ── Résolution du chemin shard ────────────────────────────────────────
@@ -504,6 +507,7 @@ class ShardedOrgStorage {
   }
 
   async getSnapshot(namespace) {
+    this._flushHistoryBuffer();   // garantit la cohérence avant lecture
     const slots  = await this.querySlots({ namespace, include_expired: true });
     const locks  = [...this._readLocks().entries()]
                      .map(([resource, lock]) => ({ resource, ...lock }));
@@ -531,10 +535,25 @@ class ShardedOrgStorage {
     return { deleted_count: deleted.length, keys_deleted: deleted };
   }
 
-  async appendHistory(entry, historySize = 200) {
+  /**
+   * Vide le buffer en mémoire dans history.org.
+   * Appelé automatiquement quand le buffer est plein,
+   * et en tête de getSnapshot() pour garantir la cohérence.
+   * @param {number} historySize — taille max du ring buffer (défaut: 200)
+   */
+  _flushHistoryBuffer(historySize = 200) {
+    if (this._historyBuffer.length === 0) return;
+    const buf      = this._historyBuffer.splice(0);  // drain atomique (sync)
     const existing = this._readHistory();
-    const updated  = [entry, ...existing].slice(0, historySize);
+    const updated  = [...buf, ...existing].slice(0, historySize);
     this._writeHistory(updated);
+  }
+
+  async appendHistory(entry, historySize = 200) {
+    this._historyBuffer.unshift(entry);
+    if (this._historyBuffer.length >= this._historyFlushSize) {
+      this._flushHistoryBuffer(historySize);
+    }
   }
 }
 
