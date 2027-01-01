@@ -17,7 +17,8 @@
 
 const fs   = require('fs');
 const path = require('path');
-const { sandboxPath, checkWipLock, checkWhitelist, atomicWrite, errorResponse } = require('../guards');
+const { sandboxPath, checkWipLock, checkWhitelist } = require('../guards');
+const { atomicWrite, errorResponse } = require('../lib/utils/atomic-write');
 const { logToolCall } = require('../logger');
 
 const SANDBOXES_DIR = () => process.env.SANDBOXES || '/chorus/engine/sandboxes';

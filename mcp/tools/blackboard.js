@@ -24,7 +24,7 @@
 const path  = require('path');
 const { BlackboardEngine }   = require('../lib/BlackboardEngine');
 const { ShardedOrgStorage }  = require('../lib/storage/ShardedOrgStorage');
-const { atomicWrite, errorResponse } = require('../guards');
+const { atomicWrite, errorResponse } = require('../lib/utils/atomic-write');
 const { logToolCall }        = require('../logger');
 
 // ── Singleton engine ──────────────────────────────────────────────────────

@@ -14,30 +14,35 @@
 const path = require('path');
 const { BlackboardEngine }   = require('./BlackboardEngine');
 const { ShardedOrgStorage }  = require('./storage/ShardedOrgStorage');
-const { atomicWrite, errorResponse } = require('../guards');
+const { atomicWrite, errorResponse } = require('./utils/atomic-write');
 const { logToolCall }        = require('../logger');
 
 const BB_ROOT    = () => process.env.BB_ROOT            || '/chorus/eca/bb';
 const BB_PROJECT = () => process.env.BB_DEFAULT_PROJECT || 'chorus';
 
-let _engine    = null;
-let _engineKey = null;   // "<bb_root>|<bb_project>" — détecte les changements env
+// Map<"<bb_root>|<project>", BlackboardEngine> — un engine par projet
+const _engines = new Map();
 
-function engine() {
-  const key = `${BB_ROOT()}|${BB_PROJECT()}`;
-  if (!_engine || _engineKey !== key) {
-    _engine = new BlackboardEngine({
+/**
+ * Retourne (ou crée) l'engine pour le projet donné.
+ * @param {string} [project] — surcharge BB_DEFAULT_PROJECT si fourni
+ */
+function engine(project) {
+  const bbRoot   = BB_ROOT();
+  const bbProject = project || BB_PROJECT();
+  const key      = `${bbRoot}|${bbProject}`;
+  if (!_engines.has(key)) {
+    _engines.set(key, new BlackboardEngine({
       storage: new ShardedOrgStorage({
-        bbDir: path.join(BB_ROOT(), BB_PROJECT()),
+        bbDir: path.join(bbRoot, bbProject),
         atomicWrite,
       }),
-    });
-    _engineKey = key;
+    }));
   }
-  return _engine;
+  return _engines.get(key);
 }
 
-function resetEngine() { _engine = null; _engineKey = null; }
+function resetEngine() { _engines.clear(); }
 
 function ok(result) {
   return { content: [{ type: 'text', text: JSON.stringify(result) }] };
@@ -67,12 +72,16 @@ function makeHandler(toolName, fn) {
 function registerBlackboardTools(srv) {
   const { z } = require('zod');
 
+  const project = z.string().optional()
+    .describe('Projet blackboard cible (défaut: BB_DEFAULT_PROJECT)');
+
   srv.tool('bb_set',
     'Écrire ou mettre à jour un slot dans le blackboard.',
     {
       key:         z.string(),
       value:       z.any(),
       session:     z.string(),
+      project,
       type:        z.enum(['string','number','json','decision','discovery','handoff']).optional(),
       sandbox:     z.string().optional(),
       ticket:      z.string().optional(),
@@ -81,13 +90,13 @@ function registerBlackboardTools(srv) {
       ttl_minutes: z.number().optional(),
       note:        z.string().optional(),
     },
-    makeHandler('bb_set', ({ key, value, ...meta }) => engine().set(key, value, meta))
+    makeHandler('bb_set', ({ key, value, project: p, ...meta }) => engine(p).set(key, value, meta))
   );
 
   srv.tool('bb_get',
     'Lire un slot du blackboard par clé exacte.',
-    { key: z.string() },
-    makeHandler('bb_get', ({ key }) => engine().get(key))
+    { key: z.string(), project },
+    makeHandler('bb_get', ({ key, project: p }) => engine(p).get(key))
   );
 
   srv.tool('bb_query',
@@ -102,14 +111,15 @@ function registerBlackboardTools(srv) {
       type:            z.string().optional(),
       include_expired: z.boolean().optional(),
       limit:           z.number().optional(),
+      project,
     },
-    makeHandler('bb_query', (args) => engine().query(args))
+    makeHandler('bb_query', ({ project: p, ...filters }) => engine(p).query(filters))
   );
 
   srv.tool('bb_delete',
     'Supprimer un slot du blackboard.',
-    { key: z.string(), session: z.string() },
-    makeHandler('bb_delete', ({ key, session }) => engine().delete(key, session))
+    { key: z.string(), session: z.string(), project },
+    makeHandler('bb_delete', ({ key, session, project: p }) => engine(p).delete(key, session))
   );
 
   srv.tool('bb_lock',
@@ -119,16 +129,17 @@ function registerBlackboardTools(srv) {
       session:     z.string(),
       ttl_minutes: z.number().optional(),
       reason:      z.string().optional(),
+      project,
     },
     makeHandler('bb_lock',
-      ({ resource, session, ttl_minutes = 60, reason = null }) =>
-        engine().lock(resource, session, ttl_minutes, reason))
+      ({ resource, session, ttl_minutes = 60, reason = null, project: p }) =>
+        engine(p).lock(resource, session, ttl_minutes, reason))
   );
 
   srv.tool('bb_unlock',
     'Libérer un verrou de ressource.',
-    { resource: z.string(), session: z.string() },
-    makeHandler('bb_unlock', ({ resource, session }) => engine().unlock(resource, session))
+    { resource: z.string(), session: z.string(), project },
+    makeHandler('bb_unlock', ({ resource, session, project: p }) => engine(p).unlock(resource, session))
   );
 
   srv.tool('bb_snapshot',
@@ -136,9 +147,10 @@ function registerBlackboardTools(srv) {
     {
       namespace: z.string().optional(),
       format:    z.enum(['summary', 'json']).optional(),
+      project,
     },
     makeHandler('bb_snapshot',
-      ({ namespace = null, format = 'summary' }) => engine().snapshot(namespace, format))
+      ({ namespace = null, format = 'summary', project: p }) => engine(p).snapshot(namespace, format))
   );
 
   srv.tool('bb_clear',
@@ -147,10 +159,11 @@ function registerBlackboardTools(srv) {
       session:      z.string(),
       namespace:    z.string().optional(),
       expired_only: z.boolean().optional(),
+      project,
     },
     makeHandler('bb_clear',
-      ({ session, namespace = null, expired_only = true }) =>
-        engine().clear(namespace, expired_only, session))
+      ({ session, namespace = null, expired_only = true, project: p }) =>
+        engine(p).clear(namespace, expired_only, session))
   );
 }
 
