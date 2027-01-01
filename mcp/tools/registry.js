@@ -12,7 +12,8 @@
 
 const fs   = require('fs');
 const path = require('path');
-const { sandboxPath, errorResponse } = require('../guards');
+const { sandboxPath } = require('../guards');
+const { errorResponse } = require('../lib/utils/atomic-write');
 const { logToolCall } = require('../logger');
 
 // ── Parser Frame catalogue ────────────────────────────────────────────────

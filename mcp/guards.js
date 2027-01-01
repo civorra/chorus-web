@@ -8,6 +8,12 @@
  */
 
 'use strict';
+/**
+ * mcp/guards.js — Guards Chorus-spécifiques
+ *
+ * Fonctions génériques (atomicWrite, errorResponse) déplacées dans
+ * mcp/lib/utils/atomic-write.js (WEB-079).
+ */
 
 const fs   = require('fs');
 const path = require('path');
@@ -73,35 +79,4 @@ function checkWhitelist(relPath) {
   }
 }
 
-/**
- * Écriture atomique POSIX : écrit dans <path>.mcp.tmp, fsync, puis rename.
- * rename(2) est atomique → pas de fenêtre de corruption même en cas de crash.
- */
-function atomicWrite(filePath, content) {
-  const tmp = `${filePath}.mcp.tmp`;
-  const fd  = fs.openSync(tmp, 'w');
-  try {
-    fs.writeSync(fd, content, 0, 'utf8');
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  fs.renameSync(tmp, filePath);
-}
-
-/**
- * Formate une Error en réponse MCP d'erreur structurée.
- * { ok, error (code), message }
- */
-function errorResponse(err) {
-  const code = err.code || 'INTERNAL_ERROR';
-  return {
-    content: [{
-      type: 'text',
-      text: JSON.stringify({ ok: false, error: code, message: err.message }),
-    }],
-    isError: true,
-  };
-}
-
-module.exports = { sandboxPath, checkWipLock, checkWhitelist, atomicWrite, errorResponse };
+module.exports = { sandboxPath, checkWipLock, checkWhitelist };

@@ -7,8 +7,8 @@
  * Format d'une ligne :
  * {
  *   "ts"         : "2026-12-07T14:23:01.234Z",
- *   "tool"       : "chorus_thesaurus_lookup",
- *   "args"       : {"sandbox":"...","entity":"...","term":"..."},
+ *   "tool"       : "bb_set",
+ *   "args"       : {"key":"session/eca-1/ctx","project":"chorus","session":"eca-1"},
  *   "consumer"   : "eca-skill",          // X-Chorus-Client header
  *   "ok"         : true,
  *   "error_code" : null,                 // ex: "NOT_FOUND", "WIP_LOCKED"
@@ -16,9 +16,9 @@
  * }
  *
  * Analyse rapide :
- *   docker logs web-chorus-mcp-1 -f                          # live
- *   docker logs web-chorus-mcp-1 | jq -r '.tool' | sort | uniq -c
- *   docker logs web-chorus-mcp-1 | jq 'select(.ok == false)' # erreurs
+ *   docker logs web-mcp-blackboard-1 -f                          # live
+ *   docker logs web-mcp-blackboard-1 | jq -r '.tool' | sort | uniq -c
+ *   docker logs web-mcp-blackboard-1 | jq 'select(.ok == false)' # erreurs
  */
 
 'use strict';
